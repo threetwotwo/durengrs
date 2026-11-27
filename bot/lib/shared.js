@@ -31,12 +31,16 @@ __export(index_exports, {
   ENGINE_STAGE_WORDS: () => ENGINE_STAGE_WORDS,
   FARM_STAGES: () => FARM_STAGES,
   FARM_STAGE_INFO: () => FARM_STAGE_INFO,
+  FIXED_PCT: () => FIXED_PCT,
+  FLIP_PCT: () => FLIP_PCT,
   FRUIT_STAGES: () => FRUIT_STAGES,
   HEALTH: () => HEALTH,
   HEALTH_INFO: () => HEALTH_INFO,
+  HISTORY_DAYS: () => HISTORY_DAYS,
   IMPROVING: () => IMPROVING,
   ISSUES: () => ISSUES,
   ISSUE_INFO: () => ISSUE_INFO,
+  MOVE_PCT: () => MOVE_PCT,
   PHOTO_CACHE_CONTROL: () => PHOTO_CACHE_CONTROL,
   PHOTO_SIZES: () => PHOTO_SIZES,
   RECHECK_DAYS: () => RECHECK_DAYS,
@@ -65,6 +69,8 @@ __export(index_exports, {
   normalize: () => normalize,
   normalizeUnit: () => normalizeUnit,
   packFromName: () => packFromName,
+  priceFlags: () => priceFlags,
+  regularPerKg: () => regularPerKg,
   stageMismatch: () => stageMismatch,
   stockBalances: () => stockBalances,
   stockLevel: () => stockLevel,
@@ -72,6 +78,7 @@ __export(index_exports, {
   toItemUnit: () => toItemUnit,
   treatmentsInText: () => treatmentsInText,
   triageText: () => triageText,
+  vendorKey: () => vendorKey,
   wordHits: () => wordHits,
   workerReply: () => workerReply,
   worstHealth: () => worstHealth
@@ -720,6 +727,76 @@ function newItemId(items, section) {
   while (ids.has(idOf(no))) no++;
   return { id: idOf(no), no, order: letter.charCodeAt(0) * 1e3 + no };
 }
+
+// src/shared/priceFlags.ts
+var MOVE_PCT = 15;
+var FIXED_PCT = 2;
+var FLIP_PCT = 5;
+var HISTORY_DAYS = 56;
+var vendorKey = (name) => String(name || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+var normVariety = (x) => String(x || "").toLowerCase().replace(/^durian\s+/, "").replace(/[^a-z0-9]/g, "");
+var local = (p) => !p.origin || /^lokal|^local|^indonesia/i.test(p.origin);
+function perKg(p) {
+  if (p.pricePerKg) return p.pricePerKg;
+  if (p.unit === "kg") return p.price;
+  return void 0;
+}
+function regularPerKg(p) {
+  const type = p.priceType || "regular";
+  const v = perKg(p);
+  if (!v) return void 0;
+  if (type === "regular") return v;
+  if (type === "promo" && p.listPrice && p.listPrice > p.price) return Math.round(v * p.listPrice / p.price);
+  return void 0;
+}
+var who = (p) => vendorKey(p.vendor) || String(p.vendorPhone || "");
+var productKey = (p) => [who(p), p.varietyCode || normVariety(p.variety), p.form || "utuh", local(p) ? "" : normVariety(p.origin), p.condition || "", String(p.grade || "").toLowerCase()].join("|");
+var varietyOf = (p) => p.varietyCode || normVariety(p.variety);
+function median(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+var counted = (h) => !(h.flag?.reasons?.length && !h.checked) && regularPerKg(h) !== void 0;
+function priceFlags(p, history, batch = [], fixed = /* @__PURE__ */ new Set()) {
+  if (p.category === "olahan") return [];
+  const v = regularPerKg(p);
+  if (!v) return [];
+  const out = [];
+  const since = addDaysIso(p.date, -HISTORY_DAYS);
+  const recent = history.filter((h) => h.date >= since && h.date <= p.date && (!p.id || h.id !== p.id) && h !== p && h.category !== "olahan" && counted(h));
+  const own = recent.filter((h) => productKey(h) === productKey(p)).map((h) => regularPerKg(h));
+  if (own.length) {
+    const usual = median(own);
+    const pct = Math.round((v / usual - 1) * 100);
+    if (fixed.has(vendorKey(p.vendor)) && Math.abs(pct) >= FIXED_PCT) out.push({ code: "fixedVendor", pct, usual: Math.round(usual) });
+    else if (Math.abs(pct) >= MOVE_PCT) out.push({ code: "vendorMove", pct, usual: Math.round(usual) });
+  }
+  const mine = varietyOf(p);
+  if (mine && local(p) && !p.condition) {
+    const marketOf = (variety) => {
+      const xs = recent.filter((h) => varietyOf(h) === variety && (h.form || "utuh") === (p.form || "utuh") && local(h) && !h.condition).map((h) => regularPerKg(h));
+      return xs.length >= 2 ? median(xs) : void 0;
+    };
+    const usualMine = marketOf(mine);
+    if (usualMine)
+      for (const o of batch) {
+        if (o === p || varietyOf(o) === mine || (o.form || "utuh") !== (p.form || "utuh") || !local(o) || o.condition || who(o) !== who(p)) continue;
+        const vo = regularPerKg(o);
+        const usualOther = marketOf(varietyOf(o));
+        if (vo && usualOther && usualMine >= usualOther * (1 + FLIP_PCT / 100) && v < vo) {
+          out.push({ code: "orderFlip", below: o.variety || varietyOf(o) });
+          break;
+        }
+      }
+  }
+  return out;
+}
+function addDaysIso(date, days) {
+  const d = /* @__PURE__ */ new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ACTIONS,
@@ -733,12 +810,16 @@ function newItemId(items, section) {
   ENGINE_STAGE_WORDS,
   FARM_STAGES,
   FARM_STAGE_INFO,
+  FIXED_PCT,
+  FLIP_PCT,
   FRUIT_STAGES,
   HEALTH,
   HEALTH_INFO,
+  HISTORY_DAYS,
   IMPROVING,
   ISSUES,
   ISSUE_INFO,
+  MOVE_PCT,
   PHOTO_CACHE_CONTROL,
   PHOTO_SIZES,
   RECHECK_DAYS,
@@ -767,6 +848,8 @@ function newItemId(items, section) {
   normalize,
   normalizeUnit,
   packFromName,
+  priceFlags,
+  regularPerKg,
   stageMismatch,
   stockBalances,
   stockLevel,
@@ -774,6 +857,7 @@ function newItemId(items, section) {
   toItemUnit,
   treatmentsInText,
   triageText,
+  vendorKey,
   wordHits,
   workerReply,
   worstHealth

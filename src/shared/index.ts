@@ -13,3 +13,4 @@ export * from './crop';
 export * from './actions';
 export * from './photos';
 export * from './stock';
+export * from './priceFlags';

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fake = require('./fakeFirestore');
 fake.install();
 const { priceText, parseCommand, looksLikePrices } = require('../lib/commands');
-const { toPrice, resolveDate } = require('../lib/prices');
+const { toPrice, resolveDate, pricesReply, flagPrices, startReview, answerReview } = require('../lib/prices');
 const { priceLines } = require('../lib/summary');
 
 test('HARGA: alone opens the 15 minutes for screenshots; with words after it, those are the prices (a typo allowed)', () => {
@@ -78,4 +78,45 @@ test('a pasted chat: the date in [11/3, 10:19] read either way round, the one on
   assert.equal(resolveDate('', '2026-11-03'), '');
   const p = toPrice({ sent_date: '11/2', variety: 'Bawor', price: 395, unit: 'kg', confidence: 0.9 }, { vendor: 'Durian Buis JKT', varieties: [], today: '2026-11-03' });
   assert.deepEqual([p.date, p.vendor, p.price], ['2026-11-02', 'Durian Buis JKT', 395000]);
+});
+
+test('price terms: a promo keeps its normal (crossed-out) price and condition; a bulk price its condition; regular has none (Durée, 25 Nov)', () => {
+  const v = [{ code: 'MK', name: 'Musang King' }, { code: 'OC', name: 'Ochee' }];
+  const read = (x) => toPrice({ confidence: 0.9, unit: 'kg', vendor: 'Durée', ...x }, { varieties: v, today: '2026-11-25' });
+  const mk = read({ variety: 'Musang King', variety_code: 'MK', price: 261250, price_type: 'promo', list_price: 275000, terms: 'buah ke-1 & ke-2' });
+  assert.deepEqual([mk.priceType, mk.listPrice, mk.terms], ['promo', 275000, 'buah ke-1 & ke-2']);
+  const bulk = read({ variety: 'Blackthorn', variety_code: 'OC', price: 250, price_type: 'bulk', list_price: 295, terms: 'buah ke-3 dst' });
+  assert.deepEqual([bulk.price, bulk.priceType, bulk.listPrice, bulk.terms], [250000, 'bulk', 295000, 'buah ke-3 dst'], 'thousands left out, on both');
+  const reg = read({ variety: 'Musang King', variety_code: 'MK', price: 275000, price_type: 'regular', list_price: 300000, terms: 'x' });
+  assert.equal(reg.priceType, undefined);
+  assert.equal(reg.listPrice, undefined);
+  assert.equal(read({ variety: 'Ochee', price: 280000, price_type: 'promo', list_price: 250000 }).listPrice, undefined, 'a list price below the price is not one');
+  const reply = pricesReply([{ id: 'a', ...mk }, { id: 'b', ...bulk }]);
+  assert.match(reply, /Musang King: Rp261\.250\/kg _\(promo, normal Rp275\.000: buah ke-1 & ke-2\)_/);
+  assert.match(reply, /\(beli banyak, normal Rp295\.000: buah ke-3 dst\)/);
+});
+
+test('a doubtful price is flagged as saved, then asked on WhatsApp and settled with 1-4', async () => {
+  fake.reset();
+  for (const [id, vendor, code, price] of [['h1', 'Durée', 'OC', 295000], ['h2', 'Durée', 'MK', 275000], ['h3', 'Sentosa', 'OC', 300000], ['h4', 'Sentosa', 'MK', 265000]])
+    fake.seed('marketPrices', id, { date: '2026-11-12', vendor, varietyCode: code, variety: code, price, unit: 'kg', pricePerKg: price, category: 'buah', form: 'utuh' });
+  // Read as a regular price by mistake: Ochee 250k from Durée, under their Musang King.
+  const prices = [
+    { date: '2026-11-25', vendor: 'Durée', varietyCode: 'MK', variety: 'Musang King', price: 261250, unit: 'kg', pricePerKg: 261250, category: 'buah', form: 'utuh', priceType: 'promo', listPrice: 275000 },
+    { date: '2026-11-25', vendor: 'Durée', varietyCode: 'OC', variety: 'Blackthorn', price: 250000, unit: 'kg', pricePerKg: 250000, category: 'buah', form: 'utuh' },
+  ];
+  await flagPrices(prices, '2026-11-25');
+  assert.equal(prices[0].flag, undefined);
+  assert.deepEqual(prices[1].flag.reasons.map((r) => r.code), ['vendorMove', 'orderFlip']);
+  fake.seed('marketPrices', 'n1', prices[1]);
+  const ask = await startReview('628111', [{ id: 'n0', ...prices[0] }, { id: 'n1', ...prices[1] }]);
+  assert.match(ask, /Cek harga.*Durée · Blackthorn \*Rp250\.000\/kg\*/);
+  assert.match(ask, /-15% dari biasanya Rp295\.000; lebih murah dari Musang King/);
+  assert.equal(await answerReview('628111', 'halo'), null, 'not an answer');
+  assert.equal(await answerReview('629999', '3'), null, 'no question open for this number');
+  assert.match(await answerReview('628111', '3'), /beli banyak.*Semua harga sudah dicek/s);
+  const saved = fake.get('marketPrices', 'n1');
+  assert.equal(saved.priceType, 'bulk');
+  assert.equal(saved.checked.as, 'bulk');
+  assert.equal(await answerReview('628111', '1'), null, 'closed after the last');
 });

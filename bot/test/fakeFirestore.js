@@ -37,6 +37,7 @@ const ref = (name, id) => ({
     if (!col(name).has(id)) throw new Error(`No document to update: ${name}/${id}`);
     apply(name, id, d, true);
   },
+  delete: async () => col(name).delete(id),
 });
 const query = (name, filters = []) => ({
   where: (f, op, v) => {

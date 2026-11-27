@@ -150,3 +150,25 @@ test('same vendor, product and day: the normal price counts, whatever order pric
   const typed = [p('e', 'OC', 250000, 'bulk'), p('f', 'OC', 300000, 'promo'), p('g', 'OC', 295000)];
   assert.equal(latestPerVendor(typed)[0].price, 295000);
 });
+
+test('what counts: regular prices and a promo by its list price; bulk and flagged prices shown, not counted (Durée, 25 Nov)', async () => {
+  const { splitPrices, marketByVariety } = await import('../src/lib/market');
+  const p = (id: string, varietyCode: string, price: number, extra: any = {}) => ({ id, date: '2026-11-25', vendor: 'Durée', varietyCode, price, unit: 'kg' as const, pricePerKg: price, ...extra });
+  const week = [
+    p('mk1', 'MK', 261250, { priceType: 'promo', listPrice: 275000, terms: 'buah ke-1 & ke-2' }),
+    p('oc1', 'OC', 280250, { priceType: 'promo', listPrice: 295000, terms: 'buah ke-1 & ke-2' }),
+    p('mk3', 'MK', 250000, { priceType: 'bulk', listPrice: 275000, terms: 'buah ke-3 dst' }),
+    p('oc3', 'OC', 250000, { priceType: 'bulk', listPrice: 295000, terms: 'buah ke-3 dst' }),
+    p('x', 'OC', 150000, { vendor: 'Toko X', flag: { reasons: [{ code: 'vendorMove', pct: -50 }] } }),
+  ];
+  const { reference, offers, pending } = splitPrices(week);
+  assert.deepEqual(Object.fromEntries(reference.map((r) => [r.varietyCode, r.price])), { MK: 275000, OC: 295000 }, 'the normal prices');
+  assert.equal(offers.length, 4, 'both promos and both bulk prices are offers');
+  assert.deepEqual(pending.map((x) => x.id), ['x']);
+  const groups = marketByVariety(reference, (c) => c, new Map(), offers);
+  const oc = groups.find((g) => g.key.startsWith('code:OC|'))!;
+  assert.equal(oc.median, 295000, 'Ochee stays the dearest');
+  assert.deepEqual(oc.offer, { price: 250000, type: 'bulk' });
+  const checked = splitPrices([{ ...week[4], checked: { as: 'regular' } }]);
+  assert.equal(checked.reference.length, 1, 'counted once checked');
+});
