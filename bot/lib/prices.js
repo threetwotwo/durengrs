@@ -241,7 +241,7 @@ function pricesReply(saved, { dry = false } = {}) {
     return `• ${what}: ${price}${p.vendor ? ` · ${p.vendor}` : ''}`;
   });
   const more = saved.length > 15 ? `\n… dan ${saved.length - 15} lagi` : '';
-  return `${dry ? '🧪 TES, tidak disimpan' : '💰 Harga tersimpan'} (${saved.length}):\n${lines.join('\n')}${more}${dry ? '\n\nKirim tanpa TES untuk menyimpan.' : '\n\nBisa diperbaiki di webapp: Panen › Harga pasar.'}`;
+  return `${dry ? '🧪 TES, tidak disimpan' : '💰 Harga tersimpan'} (${saved.length}):\n${lines.join('\n')}${more}${dry ? '\n\nKirim tanpa TES untuk menyimpan.' : '\n\nBisa diperbaiki di webapp: Harga pasar.'}`;
 }
 
 // ---------- "HARGA" then the screenshots: a short window ----------

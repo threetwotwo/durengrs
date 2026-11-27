@@ -136,3 +136,17 @@ test('the vendors table: each quote against the market middle and our price; sor
   assert.deepEqual(sortVendorRows(rows, 'vendor', 'asc').map((r) => r.p.id), ['a', 'b', 'd', 'c'], 'no vendor name: last');
   assert.deepEqual(sortVendorRows(rows, 'vendor', 'desc').map((r) => r.p.id), ['d', 'b', 'a', 'c'], 'still last the other way');
 });
+
+test('same vendor, product and day: the normal price counts, whatever order prices load in (Durée, 25 Nov)', async () => {
+  const { latestPerVendor } = await import('../src/lib/market');
+  const p = (id: string, varietyCode: string, price: number, priceType?: any) => ({ id, date: '2026-11-25', vendor: 'Durée', varietyCode, price, unit: 'kg' as const, pricePerKg: price, ...(priceType ? { priceType } : {}) });
+  // As saved before price types: four prices that look alike. The dearer is the normal one.
+  const old = [p('a', 'OC', 250000), p('b', 'MK', 261250), p('c', 'OC', 280250), p('d', 'MK', 250000)];
+  for (const order of [old, [...old].reverse()]) {
+    const got = Object.fromEntries(latestPerVendor(order).map((x) => [x.varietyCode, x.price]));
+    assert.deepEqual(got, { OC: 280250, MK: 261250 });
+  }
+  // With types: regular beats a promo and a bulk price even when they are dearer or come first.
+  const typed = [p('e', 'OC', 250000, 'bulk'), p('f', 'OC', 300000, 'promo'), p('g', 'OC', 295000)];
+  assert.equal(latestPerVendor(typed)[0].price, 295000);
+});

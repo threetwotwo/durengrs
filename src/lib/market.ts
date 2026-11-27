@@ -41,6 +41,34 @@ export interface MarketPrice {
   source?: string;
   batchId?: string;
   createdAt?: unknown;
+  /**
+   * What kind of price (none: regular): a promo (a discount, often with the normal price crossed out), a bulk price
+   * ("buah ke-3 dst", "min 3 kg"), or a pre-order price. Only regular prices (and a promo's list price) make the
+   * market price; the others are shown as offers.
+   */
+  priceType?: PriceType;
+  /** The normal price a promo was taken off (the crossed-out one), in the same unit as `price`. */
+  listPrice?: number;
+  /** The offer's condition as the vendor wrote it ("buah ke-3 dst", "PO weekdays", "s/d 30 Nov"). */
+  terms?: string;
+  /** Doubts about this price (lib/priceFlags): kept out of the market price until checked. */
+  flag?: { reasons: PriceFlag[]; at?: string };
+  /** Checked by the pricing staff (WhatsApp or the webapp): the flag no longer holds it back. */
+  checked?: { by?: string; at?: string; as?: PriceType };
+  /** Made here, not saved: a promo's list price standing in as its regular price. */
+  derived?: boolean;
+}
+
+export type PriceType = 'regular' | 'promo' | 'bulk' | 'preorder';
+export const PRICE_TYPES: PriceType[] = ['regular', 'promo', 'bulk', 'preorder'];
+
+/** Why a price is doubted: far from what this vendor usually asks, a fixed-price vendor changed, or cheaper than a variety it is usually dearer than. */
+export interface PriceFlag {
+  code: 'vendorMove' | 'fixedVendor' | 'orderFlip';
+  /** vendorMove, fixedVendor: the change in % from the vendor's usual price; orderFlip: the variety it fell under. */
+  pct?: number;
+  usual?: number;
+  below?: string;
 }
 
 export type Form = 'utuh' | 'kupas';
@@ -227,12 +255,30 @@ export function weekLabel(monday: string, locale: string): string {
  * Each vendor's latest price per product in a set (a week): a vendor who posts every day counts once, with the
  * newest price. A product is the variety (and origin, condition), form, grade, unit and, for olahan, type and size.
  */
+/**
+ * Two prices of one product from one vendor on one day (a promo message lists the normal price, a discount and a
+ * bulk price): the normal one counts. Ranked: regular, then a promo's list price, then the dearer (a discount or bulk
+ * price is never above the normal one); the id last, so the pick never depends on the order prices load in.
+ */
+const TYPE_RANK: Record<string, number> = { regular: 0, promo: 1, preorder: 2, bulk: 3 };
+/** Negative when `a` is the one that counts over `b` (same vendor, product and day). */
+export function sameDayOrder(a: MarketPrice, b: MarketPrice): number {
+  const ra = TYPE_RANK[a.priceType || 'regular'] ?? 1;
+  const rb = TYPE_RANK[b.priceType || 'regular'] ?? 1;
+  if (ra !== rb) return ra - rb;
+  if (!!a.derived !== !!b.derived) return a.derived ? 1 : -1;
+  const pa = perKgOf(a) || a.price || 0;
+  const pb = perKgOf(b) || b.price || 0;
+  if (pa !== pb) return pb - pa;
+  return a.id.localeCompare(b.id);
+}
+
 export function latestPerVendor(prices: MarketPrice[]): MarketPrice[] {
   const out = new Map<string, MarketPrice>();
   for (const p of prices) {
     const k = [(p.vendor || p.vendorPhone || p.id).toLowerCase(), varietyKey(p), formOf(p), (p.grade || '').toLowerCase(), p.unit, p.category || '', (p.product || '').toLowerCase(), (p.size || '').toLowerCase()].join('|');
     const prev = out.get(k);
-    if (!prev || p.date > prev.date) out.set(k, p);
+    if (!prev || p.date > prev.date || (p.date === prev.date && sameDayOrder(p, prev) < 0)) out.set(k, p);
   }
   return [...out.values()];
 }

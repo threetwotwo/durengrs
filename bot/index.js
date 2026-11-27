@@ -547,7 +547,7 @@ app.get('/prices-number', async (req, res) => {
     }
     await ref.set({ phoneNumberId: id, at: admin.firestore.FieldValue.serverTimestamp() });
     pricesNumberCache = { id, at: Date.now() };
-    res.json({ ok: true, registered, prices_number: id, next: 'Send a price screenshot to the new number, then open Panen › Harga pasar.' });
+    res.json({ ok: true, registered, prices_number: id, next: 'Send a price screenshot to the new number, then open Harga pasar.' });
   } catch (err) {
     console.error('Prices number setup failed:', err);
     res.status(500).json({ ok: false, error: String(err.message || err).slice(0, 300) });
