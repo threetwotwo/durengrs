@@ -7,6 +7,7 @@ const { admin, db, getBucket } = require('./firestore');
 const R = require('./rules');
 const { callGemini } = require('./ai');
 const { compressPhoto, downloadUrl } = require('./reports');
+const S = require('./shared');
 
 const SCHEMA = {
   type: 'OBJECT',
@@ -33,6 +34,9 @@ const SCHEMA = {
           unit: { type: 'STRING', enum: ['kg', 'buah', 'pack', 'other'] },
           fruit_kg: { type: 'NUMBER' },
           note: { type: 'STRING' },
+          price_type: { type: 'STRING', enum: ['regular', 'promo', 'bulk', 'preorder'] },
+          list_price: { type: 'NUMBER' },
+          terms: { type: 'STRING' },
           confidence: { type: 'NUMBER' },
         },
         required: ['variety', 'price', 'unit', 'confidence'],
@@ -61,6 +65,10 @@ Return every durian price you can read, one entry per variety and grade (and per
 - Leave out what is not a durian price: packaging (styrofoam, box, ice), delivery, "harga fluktuatif" and other remarks.
 - variety: as written (e.g. "Musang King", "Bawor", "Black Thorn", "Montong"). variety_code: the matching code from the farm's list, else "". The farm's varieties: ${list}. Treat "MK" and "Musangking" as Musang King, "Monthong" and "Montong" as the same, "Ochee", "Black Thorn" and "Blackthorn" as the same, "Queen", "Durian Queen" and "Musang Queen" as "Musang Queen".
 - grade: as written, short ("A", "AA", "A+", "Premium", "Premium AA", "Super", "Jumbo"), else "". Not the form: "kupas" is form, not grade.
+- price_type: what kind of price it is. "regular" for the normal price (the default). "promo" for a discounted price: "diskon", "promo", "now 5% off", "jadi", "special price", "harga spesial", a price shown next to a crossed-out or "was" price. "bulk" for a price that needs buying more: "buah ke-3 dan seterusnya", "mulai buah ke-3", "min 3 kg", "beli 2 lebih murah", "grosir", "borong". "preorder" for a pre-order price that is not a discount ("PO" with its own price and no saving named).
+- list_price: for a promo or bulk price, the normal price it is taken off when written (the crossed-out price; "Rp275.000/kg jadi Rp261.250/kg" has list_price 275000 on the 261250 entry), in the same unit; else 0. A crossed-out or "was" price is never its own entry: it is the list_price of the entry it was taken off.
+- A bulk or promo price that names several varieties ("semua varian Rp250.000/kg, termasuk Musang King dan Blackthorn") is one entry per variety named, each with that price; when the normal price of a variety is written elsewhere in the same list, it is that entry's list_price.
+- terms: the condition of a promo, bulk or pre-order price as written, short ("buah ke-3 dst", "buah ke-1 & ke-2", "PO weekdays", "s/d 30 Nov", "min 3 kg"); else "".
 - note: the seller's description of the flesh or the cross ("Kuning, daging tebal, biji kecil"; "persilangan bawor + monthong"), short.
 - Pasted or forwarded WhatsApp chats start each message with "[11/3, 10:19] Durian Buis JKT:" (or "11/3/26 10.19 - Durian Buis JKT:"): the name after the time is who sent that message (until the next such line), and the date is when it was sent: give it as sent_date exactly as written ("11/3", "11/3/26"), else "". A message with no prices (a question like "hr ini ada pa") gives nothing.
 - vendor: the seller of that list. A shop or brand named in the list itself comes first ("MENU DURIAN NYLEKAMIN" is "Durian Nylekamin", "Admin Duree PIK" is "Duree PIK"); only when the list names none, the name of who sent it in the chat (the person forwarding may be staff passing on several shops' lists, each message its own shop). Else "". The top-level vendor: the seller when the whole text is one seller's, else "".
@@ -157,11 +165,13 @@ function toPrice(p, { vendor, varieties, today = R.todayStr() }) {
   const condition = ['chilled', 'frozen'].includes(p.condition) ? p.condition : undefined;
   const available = p.available === 'no' ? false : p.available === 'yes' ? true : undefined;
   const code = varietyCodeOf(p, varieties);
+  const terms = priceTerms(p, price);
   return strip({
     date,
     vendor: String(p.vendor || vendor || '').trim().slice(0, 60) || undefined,
     variety: String(p.variety || '').trim().slice(0, 40) || undefined,
     varietyCode: code,
+    ...terms,
     category: 'buah',
     form,
     origin: origin || undefined,
@@ -174,6 +184,21 @@ function toPrice(p, { vendor, varieties, today = R.todayStr() }) {
     pricePerKg: perKg,
     note: String(p.note || '').trim().slice(0, 80) || undefined,
   });
+}
+
+/**
+ * The kind of price: priceType (left out when regular), the normal price a promo or bulk price was taken off
+ * (listPrice, kept only when above the price) and the condition as written (terms).
+ */
+function priceTerms(p, price) {
+  const type = ['promo', 'bulk', 'preorder'].includes(p.price_type) ? p.price_type : undefined;
+  let list = Math.round(Number(p.list_price) || 0);
+  if (list >= 10 && list < 10000) list *= 1000;
+  return {
+    priceType: type,
+    listPrice: type && list > price && list <= price * 3 ? list : undefined,
+    terms: type ? String(p.terms || '').trim().slice(0, 80) || undefined : undefined,
+  };
 }
 
 const strip = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== ''));
@@ -203,6 +228,27 @@ async function keepImage(buffer, date) {
 }
 
 /**
+ * Doubts about the prices just read (src/shared/priceFlags.ts): far from what the vendor usually asks, a fixed-price
+ * vendor changing, a variety cheaper than one it is usually dearer than. Adds `flag` to each doubtful price; flagged
+ * prices aren't counted in the market price until checked (WhatsApp or the webapp).
+ */
+async function flagPrices(prices, today) {
+  const since = R.addDays(today, -S.HISTORY_DAYS - 7);
+  const [hist, vendors] = await Promise.all([
+    db.collection('marketPrices').where('date', '>=', since).get(),
+    db.collection('marketVendors').where('fixed', '==', true).get().catch(() => ({ docs: [] })),
+  ]);
+  const history = hist.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const fixed = new Set(vendors.docs.map((d) => d.id));
+  const batch = prices.map((p) => ({ ...p, date: p.date || today }));
+  const at = new Date().toISOString();
+  batch.forEach((p, i) => {
+    const reasons = S.priceFlags(p, history, batch, fixed);
+    if (reasons.length) prices[i].flag = { reasons, at };
+  });
+}
+
+/**
  * Reads prices from a text or an image and saves them. `hint`: what was written with it (a caption, or the text
  * itself). Returns the saved records (empty when nothing could be read).
  */
@@ -214,7 +260,9 @@ async function readAndSavePrices({ text, image, hint, workerPhone, vendorPhone, 
   // Long price lists (twenty-odd items) take Gemini a while: more time than a report reading.
   const answer = await callGemini(parts, { schema: SCHEMA, timeoutMs: Math.max(Number(process.env.GEMINI_TIMEOUT_MS) || 0, 120000) });
   const prices = (answer?.prices || []).map((p) => toPrice(p, { vendor: answer.vendor || vendorName, varieties, today })).filter(Boolean);
-  if (!prices.length || dry) return prices;
+  if (!prices.length) return prices;
+  await flagPrices(prices, today).catch((e) => console.error('Price flags skipped:', e.message));
+  if (dry) return prices;
   const photo = image ? await keepImage(image.buffer, today).catch((e) => (console.error('Price photo not kept:', e.message), null)) : null;
   const batchId = crypto.randomUUID().slice(0, 8);
   const batch = db.batch();
@@ -228,6 +276,7 @@ async function readAndSavePrices({ text, image, hint, workerPhone, vendorPhone, 
   return saved;
 }
 
+const TYPE_WORD = { promo: 'promo', bulk: 'beli banyak', preorder: 'PO' };
 const rupiah = (n) => `Rp${Math.round(n).toLocaleString('id-ID')}`;
 
 /** The reply: each price read, so the sender can see it was read right. */
@@ -238,10 +287,75 @@ function pricesReply(saved, { dry = false } = {}) {
     const what = [p.variety || 'Durian', p.origin, p.form === 'kupas' ? 'kupas' : '', p.condition, p.grade].filter(Boolean).join(' ') + (p.available === false ? ' ❌' : '');
     const per = p.unit === 'buah' ? '/buah' : p.unit === 'pack' ? `/box${p.fruitKg ? ` ${Math.round(p.fruitKg * 1000)}g` : ''}` : '';
     const price = p.unit === 'kg' ? `${rupiah(p.price)}/kg` : `${rupiah(p.price)}${per}${p.pricePerKg ? ` (≈${rupiah(p.pricePerKg)}/kg)` : ''}`;
-    return `• ${what}: ${price}${p.vendor ? ` · ${p.vendor}` : ''}`;
+    // A promo or bulk price says so, with its normal price and condition: it doesn't count as the vendor's price.
+    const kind = p.priceType ? ` _(${TYPE_WORD[p.priceType]}${p.listPrice ? `, normal ${rupiah(p.listPrice)}` : ''}${p.terms ? `: ${p.terms}` : ''})_` : '';
+    return `${p.flag ? '⚠️' : '•'} ${what}: ${price}${kind}${p.vendor ? ` · ${p.vendor}` : ''}`;
   });
   const more = saved.length > 15 ? `\n… dan ${saved.length - 15} lagi` : '';
-  return `${dry ? '🧪 TES, tidak disimpan' : '💰 Harga tersimpan'} (${saved.length}):\n${lines.join('\n')}${more}${dry ? '\n\nKirim tanpa TES untuk menyimpan.' : '\n\nBisa diperbaiki di webapp: Panen › Harga pasar.'}`;
+  const doubts = saved.filter((p) => p.flag).length;
+  if (doubts && !dry)
+    return `💰 Harga tersimpan (${saved.length}):\n${lines.join('\n')}${more}\n\n⚠️ ${doubts} harga perlu dicek dan belum dihitung di harga pasar.`;
+  return `${dry ? '🧪 TES, tidak disimpan' : '💰 Harga tersimpan'} (${saved.length}):\n${lines.join('\n')}${more}${dry ? '\n\nKirim tanpa TES untuk menyimpan.' : '\n\nBisa diperbaiki di webapp: Harga pasar.'}`;
+}
+
+// ---------- checking a flagged price on WhatsApp ----------
+
+const REVIEW_MS = 30 * 60 * 1000;
+const reviewRef = (phone) => db.collection('priceReview').doc(String(phone));
+const ANSWERS = { 1: 'regular', 2: 'promo', 3: 'bulk', 4: 'wrong', normal: 'regular', biasa: 'regular', promo: 'promo', diskon: 'promo', banyak: 'bulk', grosir: 'bulk', salah: 'wrong' };
+
+/** Why a price is doubted, in the worker's words. */
+function flagText(r) {
+  const pct = r.pct > 0 ? `+${r.pct}` : `${r.pct}`;
+  if (r.code === 'vendorMove') return `${pct}% dari biasanya ${rupiah(r.usual)}`;
+  if (r.code === 'fixedVendor') return `penjual harga tetap, berubah ${pct}% (biasanya ${rupiah(r.usual)})`;
+  return `lebih murah dari ${r.below}`;
+}
+
+/** The question about one flagged price. */
+function reviewQuestion(p, left) {
+  const per = p.unit === 'kg' ? '/kg' : p.unit === 'buah' ? '/buah' : p.unit === 'pack' ? '/box' : '';
+  return [
+    `⚠️ *Cek harga*${left > 1 ? ` (1 dari ${left})` : ''}: ${[p.vendor, p.variety, p.form === 'kupas' ? 'kupas' : ''].filter(Boolean).join(' · ')} *${rupiah(p.price)}${per}*`,
+    `(${(p.flag?.reasons || []).map(flagText).join('; ')})`,
+    'Ini harga apa? Balas angka:',
+    '1 Normal · 2 Promo · 3 Beli banyak · 4 Salah baca',
+  ].join('\n');
+}
+
+/** Starts asking the sender about the flagged prices just saved; the first question, or '' when none. */
+async function startReview(phone, saved) {
+  const ids = saved.filter((p) => p.flag).map((p) => p.id);
+  if (!ids.length) return '';
+  await reviewRef(phone).set({ ids, until: Date.now() + REVIEW_MS });
+  return reviewQuestion(saved.find((p) => p.id === ids[0]), ids.length);
+}
+
+/**
+ * An answer (1-4, or normal/promo/banyak/salah) to the open question: settles the price (normal: counted; promo or
+ * bulk: an offer; misread: deleted) and asks the next. Null when there is no open question or it isn't an answer.
+ */
+async function answerReview(phone, text) {
+  const as = ANSWERS[String(text || '').trim().toLowerCase().split(/\s+/)[0]];
+  if (!as) return null;
+  const snap = await reviewRef(phone).get().catch(() => null);
+  const m = snap && snap.exists ? snap.data() : null;
+  if (!m || !(m.until > Date.now()) || !m.ids?.length) return null;
+  const [id, ...rest] = m.ids;
+  const ref = db.collection('marketPrices').doc(id);
+  if (as === 'wrong') await ref.delete();
+  else await ref.update({ priceType: as === 'regular' ? admin.firestore.FieldValue.delete() : as, checked: { at: new Date().toISOString(), as, by: String(phone) } });
+  const done = { regular: '✅ Dihitung sebagai harga normal.', promo: '✅ Disimpan sebagai harga promo (tidak dihitung di harga pasar).', bulk: '✅ Disimpan sebagai harga beli banyak (tidak dihitung di harga pasar).', wrong: '🗑️ Dihapus.' }[as];
+  // The next one still waiting (it may have been checked on the webapp meanwhile).
+  for (let i = 0; i < rest.length; i++) {
+    const next = await db.collection('marketPrices').doc(rest[i]).get();
+    if (next.exists && next.data().flag && !next.data().checked) {
+      await reviewRef(phone).set({ ids: rest.slice(i), until: Date.now() + REVIEW_MS });
+      return `${done}\n\n${reviewQuestion({ id: next.id, ...next.data() }, rest.length - i)}`;
+    }
+  }
+  await reviewRef(phone).delete();
+  return `${done}\nSemua harga sudah dicek. Terima kasih!`;
 }
 
 // ---------- "HARGA" then the screenshots: a short window ----------
@@ -262,5 +376,5 @@ async function inPriceMode(phone) {
 }
 
 module.exports = {
-  codeByName,
+  codeByName, priceTerms, flagPrices, startReview, answerReview, reviewQuestion, flagText,
   varietyName, resolveDate, readAndSavePrices, pricesReply, toPrice, fetchWhatsAppMedia, startPriceMode, inPriceMode, prompt, SCHEMA };

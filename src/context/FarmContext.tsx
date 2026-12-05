@@ -18,6 +18,7 @@ import { TreatmentPlan, Treatment, ScheduleTask, computeTasks, rebuildLastDone, 
 import type { CropCount, Harvest, LabResult, RainDay, SeasonTaskDone, TreeBloom } from '../lib/fieldData';
 import { type Worker, workerLabel } from '../lib/workers';
 import type { TreeGrade } from '../lib/grading';
+import type { FruitFeedback } from '../shared/harvestWindow';
 
 import { AppTab, useRoute } from '../lib/router';
 export type { AppTab };
@@ -54,6 +55,8 @@ interface FarmContextType {
   harvests: Harvest[];
   /** Management's samplings that grade the trees (lib/grading.ts). */
   treeGrades: TreeGrade[];
+  /** Fruits that failed in the store (shop QC page, Buah gagal), this season and the last. */
+  fruitFeedback: FruitFeedback[];
   /** Archived trees (not test trees) whose harvests still count in the season totals. */
   archivedHarvestTrees: Set<string>;
   seasonTasksDone: SeasonTaskDone[];
@@ -189,6 +192,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode; scope?: 'full' 
   const [openCases, setOpenCases] = useState<ProblemCase[]>([]);
   const [closedCases, setClosedCases] = useState<ProblemCase[]>([]);
   const [treeGrades, setTreeGrades] = useState<TreeGrade[]>([]);
+  const [fruitFeedback, setFruitFeedback] = useState<FruitFeedback[]>([]);
   const [recordsError, setRecordsError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -210,6 +214,11 @@ export const FarmProvider: React.FC<{ children: React.ReactNode; scope?: 'full' 
           collection(db, 'treeGrades'),
           (s) => setTreeGrades(s.docs.map((d) => ({ id: d.id, ...(d.data() as any) }) as TreeGrade)),
           onErr('Grades')
+        ),
+        onSnapshot(
+          query(collection(db, 'fruitFeedback'), where('openedDate', '>=', seasonsSince)),
+          (s) => setFruitFeedback(s.docs.map((d) => ({ id: d.id, ...(d.data() as any) }) as FruitFeedback)),
+          onErr('Failed fruits')
         ),
       ];
       return () => qcSubs.forEach((u) => u());
@@ -266,6 +275,11 @@ export const FarmProvider: React.FC<{ children: React.ReactNode; scope?: 'full' 
         collection(db, 'treeGrades'),
         (s) => setTreeGrades(s.docs.map((d) => ({ id: d.id, ...(d.data() as any) }) as TreeGrade)),
         onErr('Tree grades')
+      ),
+      onSnapshot(
+        query(collection(db, 'fruitFeedback'), where('openedDate', '>=', seasonsSince)),
+        (s) => setFruitFeedback(s.docs.map((d) => ({ id: d.id, ...(d.data() as any) }) as FruitFeedback)),
+        onErr('Failed fruits')
       ),
       onSnapshot(
         collection(db, 'workers'),
@@ -519,6 +533,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode; scope?: 'full' 
         deleteVariant,
         harvests,
         treeGrades,
+        fruitFeedback,
         archivedHarvestTrees,
         workers,
         cases,

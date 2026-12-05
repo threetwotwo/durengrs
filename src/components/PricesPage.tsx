@@ -8,6 +8,9 @@ import { useQueryParams } from '../lib/router';
 import {
   type Form,
   type MarketPrice,
+  type PriceType,
+  PRICE_TYPES,
+  typeOf,
   type StorePrice,
   type VarietyMarket,
   type WeeklySeries,
@@ -15,7 +18,7 @@ import {
   formOf,
   fruitGrid,
   isOlahan,
-  latestPerVendor,
+  splitPrices,
   marketByVariety,
   parseRupiah,
   priceWeeks,
@@ -28,6 +31,7 @@ import { removeMarketPrice, setStorePrice, updateMarketPrice } from '../lib/mark
 import { addDays, formatShortDate, todayStr } from '../lib/treatments';
 import { PageHeader, inputCls } from './PageHeader';
 import { VendorTable } from './VendorTable';
+import { PriceReview } from './PriceReview';
 
 /**
  * Other vendors' durian prices (#/prices?week=2026-11-09), sent to the WhatsApp bot as a screenshot or text
@@ -85,16 +89,20 @@ export const PricesPage: React.FC = () => {
   const weeks = useMemo(() => priceWeeks(prices), [prices]);
   const asked = params.get('week') || '';
   const week = weeks.some((w) => w.week === asked) ? asked : weeks[0]?.week || '';
-  const ofDay = useMemo(
-    () => latestPerVendor(prices.filter((p) => weekStart(p.date) === week)).sort((a, b) => (a.vendor || '').localeCompare(b.vendor || '')),
-    [prices, week]
-  );
+  // What counts (regular prices, a promo by its list price), the offers (promo, bulk, PO), and flagged prices to check.
+  const split = useMemo(() => splitPrices(prices.filter((p) => weekStart(p.date) === week)), [prices, week]);
+  const ofDay = useMemo(() => [...split.reference].sort((a, b) => (a.vendor || '').localeCompare(b.vendor || '')), [split]);
   const [chartForm, setChartForm] = useState<Form>('utuh');
   const order = useMemo(() => variants.map((v) => v.code), [variants]);
   const chart = useMemo(() => weeklySeries(prices, chartForm, order, names), [prices, chartForm, order, names]);
   const fruits = useMemo(() => ofDay.filter((p) => !isOlahan(p)), [ofDay]);
+  // Every fruit price of the week as saved (promos at their own price, offers, flagged ones), for corrections.
+  const weekRaw = useMemo(
+    () => prices.filter((p) => weekStart(p.date) === week && !isOlahan(p)).sort((a, b) => (a.vendor || '').localeCompare(b.vendor || '') || (a.variety || '').localeCompare(b.variety || '')),
+    [prices, week]
+  );
   const olahan = useMemo(() => sortOlahan(ofDay.filter(isOlahan)), [ofDay]);
-  const grid = useMemo(() => fruitGrid(marketByVariety(fruits, names, store)), [fruits, names, store]);
+  const grid = useMemo(() => fruitGrid(marketByVariety(fruits, names, store, split.offers)), [fruits, names, store, split.offers]);
   const fail = (e: any) => {
     console.error('Price save failed:', e);
     setMsg(e?.code === 'permission-denied' ? t('err.rulesRecords') : t('rec.saveError'));
@@ -124,6 +132,8 @@ export const PricesPage: React.FC = () => {
         </div>
       ) : (
         <>
+          <PriceReview prices={prices} names={names} />
+
           <div className="flex flex-wrap items-center gap-2">
             <select value={week} onChange={(e) => setParams({ week: e.target.value }, { replace: true })} aria-label={t('mp.week')} className={`${inputCls} !w-auto`}>
               {weeks.map((w) => (
@@ -244,11 +254,11 @@ export const PricesPage: React.FC = () => {
             </section>
           )}
 
-          <VendorTable prices={fruits} names={names} store={store} />
+          <VendorTable prices={fruits} offers={split.offers} pending={split.pending} names={names} store={store} />
 
           <details className="bg-white rounded-xl border border-slate-200 shadow-xs">
             <summary className="px-3 py-3 text-sm font-semibold text-slate-800 cursor-pointer">
-              {t('mp.all')} · {fruits.length}
+              {t('mp.all')} · {weekRaw.length}
             </summary>
             <div className="overflow-x-auto border-t border-slate-100">
               <table className="w-full text-sm">
@@ -264,7 +274,7 @@ export const PricesPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="tabular">
-                  {fruits.map((p) => (
+                  {weekRaw.map((p) => (
                     <PriceRow key={p.id} p={p} variants={variants} onError={fail} who={p.workerPhone ? workerLabel(p.workerPhone) : p.vendorPhone ? `+${p.vendorPhone}` : ''} />
                   ))}
                 </tbody>
@@ -417,6 +427,17 @@ const WeeklyChart: React.FC<{ chart: { weeks: string[]; series: WeeklySeries[] }
 };
 
 /** One form in the phone table: the market in short (165rb–180rb), the suggestion, our price typed below. */
+/** Under the market price: the cheapest offer this week ("promo from Rp250.000"), muted; it isn't counted. */
+const OfferLine: React.FC<{ r: VarietyMarket; short?: boolean }> = ({ r, short }) => {
+  const { t } = useT();
+  if (!r.offer) return null;
+  return (
+    <span className="block text-[11px] text-violet-700 whitespace-nowrap" title={t('mp.offer.title')}>
+      {t(`mp.offer.${r.offer.type}`)} {t('mp.offer.from')} {short ? rpShort(r.offer.price) : rp(r.offer.price)}
+    </span>
+  );
+};
+
 const MiniCell: React.FC<{ r?: VarietyMarket; form: Form; onError: (e: unknown) => void }> = ({ r, form, onError }) => {
   const { t } = useT();
   if (!r) return <span className="text-slate-300">—</span>;
@@ -433,6 +454,7 @@ const MiniCell: React.FC<{ r?: VarietyMarket; form: Form; onError: (e: unknown) 
               ? `${rpShort(Math.min(...r.perPack))}/${t('mp.perPack')}`
               : '—'}
       </p>
+      <OfferLine r={r} short />
       {r.suggested !== undefined && (
         <p className="text-[11px] text-slate-600 whitespace-nowrap">
           {t('mp.suggested')} <strong className="text-emerald-800">{rpShort(r.suggested)}</strong>
@@ -469,6 +491,8 @@ const FormCells: React.FC<{ r?: VarietyMarket; form: Form; onError: (e: unknown)
             {Math.min(...r.perPack) === Math.max(...r.perPack) ? rp(r.perPack[0]) : `${rp(Math.min(...r.perPack))}–${rp(Math.max(...r.perPack))}`}/{t('mp.perPack')}
           </span>
         )}
+        {r.low === undefined && !r.perFruit.length && !r.perPack.length && <span className="text-slate-300">—</span>}
+        <OfferLine r={r} />
       </td>
       <td className={`${td} text-right font-semibold text-emerald-800`}>{rp(r.suggested)}</td>
       <td className={`${td} py-1`}>{r.code ? <StorePriceInput code={r.code} form={form} value={r.store} median={r.median} onError={onError} /> : <span className="text-slate-300">—</span>}</td>
@@ -598,6 +622,18 @@ const PriceRow: React.FC<{ p: MarketPrice; variants: Array<{ code: string; name:
         <select value={formOf(p)} onChange={(e) => save({ form: e.target.value as Form })} aria-label={t('mp.form')} className={`${box} w-24`}>
           <option value="utuh">{t('mp.form.utuh')}</option>
           <option value="kupas">{t('mp.form.kupas')}</option>
+        </select>
+        {/* The kind of price: only Normal counts toward the market price. */}
+        <select
+          value={typeOf(p)}
+          onChange={(e) => save({ priceType: e.target.value === 'regular' ? undefined : (e.target.value as PriceType) })}
+          aria-label={t('mp.type')}
+          title={p.terms}
+          className={`${box} w-28 block text-xs ${typeOf(p) === 'regular' ? 'text-slate-500' : 'text-violet-800 font-semibold'}`}
+        >
+          {PRICE_TYPES.map((x) => (
+            <option key={x} value={x}>{t(`mp.offer.${x}`)}</option>
+          ))}
         </select>
       </td>
       <td className={cell}>

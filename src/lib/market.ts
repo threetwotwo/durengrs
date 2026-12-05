@@ -41,6 +41,34 @@ export interface MarketPrice {
   source?: string;
   batchId?: string;
   createdAt?: unknown;
+  /**
+   * What kind of price (none: regular): a promo (a discount, often with the normal price crossed out), a bulk price
+   * ("buah ke-3 dst", "min 3 kg"), or a pre-order price. Only regular prices (and a promo's list price) make the
+   * market price; the others are shown as offers.
+   */
+  priceType?: PriceType;
+  /** The normal price a promo was taken off (the crossed-out one), in the same unit as `price`. */
+  listPrice?: number;
+  /** The offer's condition as the vendor wrote it ("buah ke-3 dst", "PO weekdays", "s/d 30 Nov"). */
+  terms?: string;
+  /** Doubts about this price (lib/priceFlags): kept out of the market price until checked. */
+  flag?: { reasons: PriceFlag[]; at?: string };
+  /** Checked by the pricing staff (WhatsApp or the webapp): the flag no longer holds it back. */
+  checked?: { by?: string; at?: string; as?: PriceType };
+  /** Made here, not saved: a promo's list price standing in as its regular price. */
+  derived?: boolean;
+}
+
+export type PriceType = 'regular' | 'promo' | 'bulk' | 'preorder';
+export const PRICE_TYPES: PriceType[] = ['regular', 'promo', 'bulk', 'preorder'];
+
+/** Why a price is doubted: far from what this vendor usually asks, a fixed-price vendor changed, or cheaper than a variety it is usually dearer than. */
+export interface PriceFlag {
+  code: 'vendorMove' | 'fixedVendor' | 'orderFlip';
+  /** vendorMove, fixedVendor: the change in % from the vendor's usual price; orderFlip: the variety it fell under. */
+  pct?: number;
+  usual?: number;
+  below?: string;
 }
 
 export type Form = 'utuh' | 'kupas';
@@ -104,16 +132,71 @@ export interface VarietyMarket {
   sellers: number;
   suggested?: number;
   store?: number;
+  /** The cheapest promo, bulk or pre-order price this week, in the form's unit: shown, never counted. */
+  offer?: { price: number; type: PriceType };
+}
+
+// ---------- regular prices and offers ----------
+
+export const typeOf = (p: Pick<MarketPrice, 'priceType'>): PriceType => p.priceType || 'regular';
+/** Flagged and not yet checked: shown for review, not counted. */
+export const isPending = (p: Pick<MarketPrice, 'flag' | 'checked'>) => !!p.flag?.reasons?.length && !p.checked;
+
+/**
+ * A price as it counts toward the market: a regular price as it is; a promo by its list price (the normal price it
+ * was taken off), when written; nothing for a bulk or pre-order price, a promo with no list price, or a flagged price
+ * not yet checked.
+ */
+export function asReference(p: MarketPrice): MarketPrice | null {
+  if (isPending(p)) return null;
+  const type = typeOf(p);
+  if (type === 'regular') return p;
+  if (type === 'promo' && p.listPrice && p.listPrice > p.price) {
+    const f = p.listPrice / p.price;
+    return { ...p, price: p.listPrice, pricePerKg: p.pricePerKg ? Math.round(p.pricePerKg * f) : undefined, derived: true };
+  }
+  return null;
+}
+
+/** Each vendor's latest of each offer (promo, bulk, pre-order): one per product, kind and condition. */
+export function latestOffers(prices: MarketPrice[]): MarketPrice[] {
+  const out = new Map<string, MarketPrice>();
+  for (const p of prices) {
+    if (typeOf(p) === 'regular' || isOlahan(p)) continue;
+    const k = [(p.vendor || p.vendorPhone || p.id).toLowerCase(), varietyKey(p), formOf(p), (p.grade || '').toLowerCase(), typeOf(p), (p.terms || '').toLowerCase()].join('|');
+    const prev = out.get(k);
+    if (!prev || p.date > prev.date || (p.date === prev.date && p.id < prev.id)) out.set(k, p);
+  }
+  return [...out.values()];
+}
+
+/** A week's prices split: what counts (each vendor's latest regular price per product), the offers, and the flagged ones waiting. */
+export function splitPrices(prices: MarketPrice[]): { reference: MarketPrice[]; offers: MarketPrice[]; pending: MarketPrice[] } {
+  return {
+    reference: latestPerVendor(prices.map(asReference).filter((p): p is MarketPrice => !!p)),
+    offers: latestOffers(prices.filter((p) => !isPending(p))),
+    pending: prices.filter((p) => isPending(p) && !isOlahan(p)),
+  };
 }
 
 /** The day's prices per variety, whole fruit then peeled flesh for each, the most quoted varieties first. */
-export function marketByVariety(prices: MarketPrice[], names: (code: string) => string, store: Map<string, StorePrice>): VarietyMarket[] {
+export function marketByVariety(prices: MarketPrice[], names: (code: string) => string, store: Map<string, StorePrice>, offers: MarketPrice[] = []): VarietyMarket[] {
   const groups = new Map<string, { list: MarketPrice[] }>();
   const quoted = new Map<string, number>();
   for (const p of prices) {
     const k = `${varietyKey(p)}|${formOf(p)}`;
     groups.set(k, { list: [...(groups.get(k)?.list || []), p] });
     quoted.set(varietyKey(p), (quoted.get(varietyKey(p)) || 0) + 1);
+  }
+  // Offers: the cheapest per variety and form; a variety with only offers still gets its row.
+  const offerOf = new Map<string, { price: number; type: PriceType }>();
+  for (const p of offers) {
+    const k = `${varietyKey(p)}|${formOf(p)}`;
+    const per = perKgOf(p);
+    if (!per) continue;
+    const v = shownPrice(formOf(p), per);
+    if (!offerOf.has(k) || v < offerOf.get(k)!.price) offerOf.set(k, { price: v, type: typeOf(p) });
+    if (!groups.has(k)) groups.set(k, { list: [{ ...p, price: 0, pricePerKg: undefined, unit: 'other' }] });
   }
   return [...groups.entries()]
     .map(([key, { list }]) => {
@@ -143,6 +226,7 @@ export function marketByVariety(prices: MarketPrice[], names: (code: string) => 
         // A suggestion only where our own price goes: local fresh fruit of one of the farm's varieties.
         suggested: code ? suggestPrice(perKg) : undefined,
         store: code && store.get(code)?.[form] ? shownPrice(form, store.get(code)![form]!) : undefined,
+        offer: offerOf.get(key),
       };
     })
     .sort((a, b) => {
@@ -227,12 +311,30 @@ export function weekLabel(monday: string, locale: string): string {
  * Each vendor's latest price per product in a set (a week): a vendor who posts every day counts once, with the
  * newest price. A product is the variety (and origin, condition), form, grade, unit and, for olahan, type and size.
  */
+/**
+ * Two prices of one product from one vendor on one day (a promo message lists the normal price, a discount and a
+ * bulk price): the normal one counts. Ranked: regular, then a promo's list price, then the dearer (a discount or bulk
+ * price is never above the normal one); the id last, so the pick never depends on the order prices load in.
+ */
+const TYPE_RANK: Record<string, number> = { regular: 0, promo: 1, preorder: 2, bulk: 3 };
+/** Negative when `a` is the one that counts over `b` (same vendor, product and day). */
+export function sameDayOrder(a: MarketPrice, b: MarketPrice): number {
+  const ra = TYPE_RANK[a.priceType || 'regular'] ?? 1;
+  const rb = TYPE_RANK[b.priceType || 'regular'] ?? 1;
+  if (ra !== rb) return ra - rb;
+  if (!!a.derived !== !!b.derived) return a.derived ? 1 : -1;
+  const pa = perKgOf(a) || a.price || 0;
+  const pb = perKgOf(b) || b.price || 0;
+  if (pa !== pb) return pb - pa;
+  return a.id.localeCompare(b.id);
+}
+
 export function latestPerVendor(prices: MarketPrice[]): MarketPrice[] {
   const out = new Map<string, MarketPrice>();
   for (const p of prices) {
     const k = [(p.vendor || p.vendorPhone || p.id).toLowerCase(), varietyKey(p), formOf(p), (p.grade || '').toLowerCase(), p.unit, p.category || '', (p.product || '').toLowerCase(), (p.size || '').toLowerCase()].join('|');
     const prev = out.get(k);
-    if (!prev || p.date > prev.date) out.set(k, p);
+    if (!prev || p.date > prev.date || (p.date === prev.date && sameDayOrder(p, prev) < 0)) out.set(k, p);
   }
   return [...out.values()];
 }
@@ -260,7 +362,9 @@ export interface WeeklySeries {
  * The series keep the farm's variety order (their colours follow the variety, not its rank).
  */
 export function weeklySeries(prices: MarketPrice[], form: Form, order: string[], names: (code: string) => string, weeks = 8, max = 4): { weeks: string[]; series: WeeklySeries[] } {
-  const local = prices.filter((p) => !isOlahan(p) && p.varietyCode && isLocal(p) && !p.condition && formOf(p) === form && perKgOf(p));
+  const local = prices
+    .map(asReference)
+    .filter((p): p is MarketPrice => !!p && !isOlahan(p) && !!p.varietyCode && isLocal(p) && !p.condition && formOf(p) === form && !!perKgOf(p));
   const byWeek = new Map<string, MarketPrice[]>();
   for (const p of local) {
     const w = weekStart(p.date);
@@ -309,8 +413,15 @@ export interface VendorRow {
 const pctOff = (a?: number, b?: number) => (a && b ? Math.round((a / b - 1) * 1000) / 10 : undefined);
 
 /** Each quote with its comparisons: the market middle of its variety and form, and our price beside local fresh. */
-export function vendorRows(prices: MarketPrice[], names: (code: string) => string, store: Map<string, StorePrice>, cond: (c: string) => string = (c) => c): VendorRow[] {
-  const groups = new Map(marketByVariety(prices, names, store).map((g) => [g.key, g]));
+export function vendorRows(
+  prices: MarketPrice[],
+  names: (code: string) => string,
+  store: Map<string, StorePrice>,
+  cond: (c: string) => string = (c) => c,
+  against: MarketPrice[] = prices
+): VendorRow[] {
+  // Compared with the market of `against` (the regular prices), so an offer or a flagged price doesn't set it.
+  const groups = new Map(marketByVariety(against, names, store).map((g) => [g.key, g]));
   return prices.map((p) => {
     const form = formOf(p);
     const g = groups.get(`${varietyKey(p)}|${form}`);

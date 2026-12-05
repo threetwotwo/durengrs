@@ -1,7 +1,8 @@
 rules_version = '2';
 // Who may read and write what (the webapp: Google sign-in, src/lib/auth.ts). Roles are in users/{email}:
 //   admin  everything
-//   shop   the shop team's QC page: read trees, varieties and harvests; read and write gradings (treeGrades)
+//   shop   the shop team's QC page: read trees, varieties and harvests; read and write gradings (treeGrades) and
+//          failed fruits (fruitFeedback)
 // Anyone else, signed in or not: nothing. The WhatsApp bot, the daily summary and the GitHub workflows use the
 // service account (Admin SDK), which these rules don't apply to: workers' WhatsApp reports are not affected.
 service cloud.firestore {
@@ -48,9 +49,18 @@ service cloud.firestore {
     match /treeGrades/{id} {
       allow read: if isShop();
       allow create, update: if isShop()
-        && request.resource.data.keys().hasOnly(['treeId', 'date', 'qc', 'grade', 'note', 'photos', 'fruitKey', 'fruitCode', 'weightG', 'from', 'by', 'at', 'updatedAt', 'scheme'])
+        && request.resource.data.keys().hasOnly(['treeId', 'date', 'qc', 'grade', 'note', 'photos', 'fruitKey', 'fruitCode', 'weightG', 'from', 'by', 'at', 'updatedAt', 'scheme', 'ripeness'])
         && request.resource.data.treeId is string
         && request.resource.data.qc is map;
+    }
+    // ...and fruits that failed in the store (Buah gagal): read, report, delete one entered by mistake.
+    match /fruitFeedback/{id} {
+      allow read, delete: if isShop();
+      allow create: if isShop()
+        && request.resource.data.keys().hasOnly(['treeId', 'fruitKey', 'fruitCode', 'pickDate', 'openedDate', 'reasons', 'note', 'photos', 'weightG', 'variety', 'by', 'at'])
+        && request.resource.data.treeId is string
+        && request.resource.data.openedDate is string
+        && request.resource.data.reasons is list;
     }
   }
 }

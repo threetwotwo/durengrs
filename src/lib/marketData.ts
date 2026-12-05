@@ -3,7 +3,7 @@ import { db } from './firebase';
 import type { Form, MarketPrice } from './market';
 
 /** Corrects a price the bot read (vendor, variety, grade, price per kg). */
-export async function updateMarketPrice(id: string, patch: Partial<Pick<MarketPrice, 'vendor' | 'varietyCode' | 'form' | 'grade' | 'pricePerKg'>>): Promise<void> {
+export async function updateMarketPrice(id: string, patch: Partial<Pick<MarketPrice, 'vendor' | 'varietyCode' | 'form' | 'grade' | 'pricePerKg' | 'priceType'>>): Promise<void> {
   const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
   for (const [k, v] of Object.entries(patch)) data[k] = v === undefined || v === '' ? deleteField() : v;
   await updateDoc(doc(db, 'marketPrices', id), data);

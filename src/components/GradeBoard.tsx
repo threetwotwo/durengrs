@@ -12,6 +12,7 @@ import { addDays, formatShortDate, todayStr } from '../lib/treatments';
 const RECENT_DAYS = 3;
 import { GradeTag } from './HarvestBits';
 import { Link } from './Link';
+import { useTreeKpis } from './QualityBits';
 import { useFruits, useVarietyName } from './useFruits';
 
 /** Each grade's column, tinted as its medal: gold, silver, bronze; ungraded grey. */
@@ -41,6 +42,7 @@ export const GradeBoard: React.FC = () => {
     return gradeBoard(rows, trees, currentGrades(treeGrades), (id) => onTree.get(id) || 0);
   }, [rows, trees, treeGrades, crops]);
   const fmt = (n: number, d = 0) => n.toLocaleString(locale, { maximumFractionDigits: d });
+  const kpis = useTreeKpis();
   // Each grade's trees with fruit to harvest (the ones on show).
   const counts = Object.fromEntries(BOARD_GRADES.map((g) => [g, board.reduce((n, v) => n + v.byGrade[g].filter(hasPotential).length, 0)]));
 
@@ -65,6 +67,15 @@ export const GradeBoard: React.FC = () => {
         {tr.treeId}
       </Link>
       {tr.pct !== undefined && <span className="ml-0.5 text-[11px] text-slate-500 tabular whitespace-nowrap">{fmt(tr.pct)}%</span>}
+      {/* Failed in the store this season; "QC ulang" when 2+ and a fifth or more of its fruit. */}
+      {kpis.get(tr.treeId)?.failed ? (
+        <span
+          className={`ml-1 px-1 rounded text-[10px] font-bold whitespace-nowrap ${kpis.get(tr.treeId)!.recheck ? 'bg-amber-100 text-amber-900' : 'bg-rose-50 text-rose-700'}`}
+          title={t('gb.failed.title', { n: kpis.get(tr.treeId)!.failed, of: kpis.get(tr.treeId)!.picked })}
+        >
+          {kpis.get(tr.treeId)!.recheck ? t('gb.recheck', { n: kpis.get(tr.treeId)!.failed }) : t('gb.failed', { n: kpis.get(tr.treeId)!.failed })}
+        </span>
+      ) : null}
     </React.Fragment>
   );
 

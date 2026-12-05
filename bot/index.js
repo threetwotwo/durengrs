@@ -25,7 +25,7 @@ const { db: fdb, admin } = require('./lib/firestore');
 const { loadDay, buildSummary, sendDailySummary, dayTitle, ownSummaryDay } = require('./lib/summary');
 const { todayStr, addDays } = require('./lib/rules');
 const { parseCommand, priceText, looksLikePrices } = require('./lib/commands');
-const { readAndSavePrices, pricesReply, fetchWhatsAppMedia, startPriceMode, inPriceMode } = require('./lib/prices');
+const { readAndSavePrices, pricesReply, fetchWhatsAppMedia, startPriceMode, inPriceMode, startReview, answerReview } = require('./lib/prices');
 
 const app = express();
 app.use(express.json());
@@ -322,7 +322,10 @@ async function handlePrices(to, { imageId, text, hint, auto = false }) {
     const saved = await readAndSavePrices({ image, text: text || undefined, hint, workerPhone: to, dry });
     // Not asked for (no HARGA) and no price in it: the ordinary help, as before.
     if (auto && !saved.length) return sendHelp(to, imageId ? 'Maaf, saya hanya bisa membaca teks dan harga. Foto pohon dikirim lewat formulir laporan pohon.' : undefined);
-    return sendText(to, pricesReply(saved, { dry }));
+    await sendText(to, pricesReply(saved, { dry }));
+    // Doubtful prices (far from the vendor's usual, a fixed-price vendor changed...): asked one by one, 1-4.
+    const ask = dry ? '' : await startReview(to, saved).catch((e) => (console.error('Price review not started:', e.message), ''));
+    if (ask) return sendText(to, ask);
   } catch (err) {
     console.error('Price reading failed:', err);
     return sendText(to, 'Maaf, harga belum bisa dibaca sekarang. Coba kirim lagi sebentar lagi.');
@@ -447,6 +450,9 @@ async function handleIncomingMessage(body) {
 
   // Case, spaces and small typos don't matter (lib/commands.js): "a1", "ringkasan", "Ringakasan", "kebon".
   const typed = message.text?.body || '';
+  // An answer to "Cek harga" (1 Normal · 2 Promo · 3 Beli banyak · 4 Salah baca) while one is open (lib/prices.js).
+  const reviewed = await answerReview(to, typed).catch((e) => (console.error('Price review answer failed:', e.message), null));
+  if (reviewed) return sendText(to, reviewed);
   // Laporan KUPAS (lib/kupas.js): "KUPAS A6", then the boxes' weights ("400 410 395").
   const kupasCmd = parseKupas(typed);
   if (kupasCmd) return handleKupas(to, kupasCmd);
@@ -547,7 +553,7 @@ app.get('/prices-number', async (req, res) => {
     }
     await ref.set({ phoneNumberId: id, at: admin.firestore.FieldValue.serverTimestamp() });
     pricesNumberCache = { id, at: Date.now() };
-    res.json({ ok: true, registered, prices_number: id, next: 'Send a price screenshot to the new number, then open Panen › Harga pasar.' });
+    res.json({ ok: true, registered, prices_number: id, next: 'Send a price screenshot to the new number, then open Harga pasar.' });
   } catch (err) {
     console.error('Prices number setup failed:', err);
     res.status(500).json({ ok: false, error: String(err.message || err).slice(0, 300) });

@@ -156,7 +156,9 @@ const COLS = 11 + CRITERIA.length;
  */
 export const FruitsPage: React.FC = () => {
   const { t, locale } = useT();
-  const { blocks, variants } = useFarm();
+  const { blocks, variants, fruitFeedback } = useFarm();
+  // Fruits that failed in the store (shop QC page): a red Gagal by their code.
+  const failedFruit = useMemo(() => new Map(fruitFeedback.filter((x) => x.fruitKey).map((x) => [x.fruitKey!, x])), [fruitFeedback]);
   const [params, setParams] = useQueryParams();
   const all = useFruits();
   const name = useVarietyName();
@@ -437,6 +439,11 @@ export const FruitsPage: React.FC = () => {
                     <Link to={fruitUrl(r.key)} title={r.code} className="font-mono text-xs font-semibold text-emerald-800 hover:underline">
                       {r.code ? shortCode(r.code).replace(/^[^-]+-/, '') : `#${r.index + 1}`}
                     </Link>
+                    {failedFruit.get(`${r.harvest.id}/${r.index}`) && (
+                      <span className="ml-1.5 px-1 rounded bg-rose-100 text-rose-800 text-[10px] font-bold" title={failedFruit.get(`${r.harvest.id}/${r.index}`)!.reasons.map((x) => t(`qcf.r.${x}`)).join(', ')}>
+                        {t('qcf.failed')}
+                      </span>
+                    )}
                     {dupes.has(r.key) && (
                       <span className="ml-1.5 px-1 rounded bg-amber-100 text-amber-900 text-[10px] font-bold" title={t('fr.dup', { code: dupes.get(r.key)! })}>
                         2×?
@@ -531,7 +538,7 @@ const SCORES = [
 /** One fruit (#/harvest/fruits/<code>): where and when it was picked, its weight and scores (editable), the report. */
 export const FruitPage: React.FC<{ fruitKey: string }> = ({ fruitKey }) => {
   const { t, locale } = useT();
-  const { workerLabel, allTrees } = useFarm();
+  const { workerLabel, allTrees, fruitFeedback } = useFarm();
   const all = useFruits();
   const name = useVarietyName();
   const f = all.find((r) => r.key === fruitKey);
@@ -681,6 +688,14 @@ export const FruitPage: React.FC<{ fruitKey: string }> = ({ fruitKey }) => {
         <header className="p-4 sm:p-5 space-y-0.5 border-b border-slate-100">
           <h1 className="text-xl font-bold text-slate-900 font-mono break-all">{f.code || `${f.treeId || ''} #${f.index + 1}`}</h1>
           <p className="text-sm text-slate-600">{t('fr.of', { i: f.index + 1, n: siblings.length })}</p>
+          {fruitFeedback
+            .filter((x) => x.fruitKey === `${f.harvest.id}/${f.index}`)
+            .map((x) => (
+              <p key={x.id} className="mt-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-900">
+                <strong>{t('qcf.failedInStore', { d: formatShortDate(x.openedDate) })}</strong> {x.reasons.map((r) => t(`qcf.r.${r}`)).join(', ')}
+                {x.note ? ` · ${x.note}` : ''}
+              </p>
+            ))}
         </header>
         <dl className="px-4 sm:px-5 divide-y divide-slate-100">
           {facts.map(([label, v]) => (
