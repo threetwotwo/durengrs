@@ -19,7 +19,7 @@ import { fruitsUrl } from '../lib/router';
 import { HistoryItem } from './Record';
 import { TreeGuideSection } from './GuideWidgets';
 import { TreeCropCard } from './CropWidgets';
-import { TreeQualityCard } from './QualityBits';
+import { QcHistory, TreeQualityCard } from './QualityBits';
 import { TreeStageCell } from './StageBoard';
 import { useCrops } from './useCrops';
 import { ArchiveTreeSheet } from './ArchiveTreeSheet';
@@ -198,6 +198,7 @@ export const TreeDetailView: React.FC<{ treeId: string; onBack: () => void }> = 
         <div className="min-w-0 lg:col-start-8 lg:col-span-5 lg:row-start-2 space-y-4 order-last lg:order-none">
           <TreeCropCard tree={tree} />
           <TreeQualityCard tree={tree} />
+          <QcHistory treeId={tree.id} />
           <TreeGuideSection tree={tree} reports={reports} />
           {blockTreatments.length > 0 && (
             <section className="bg-white rounded-xl border border-slate-200 shadow-xs p-4" aria-labelledby="tr-h">
