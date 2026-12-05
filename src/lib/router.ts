@@ -18,6 +18,7 @@ import { useCallback, useSyncExternalStore } from 'react';
  *   #/harvest/kupas         the kupas station's boxes (Laporan KUPAS)
  *   #/grades                the grading board: each variety's fruiting trees by grade (was #/harvest/grades)
  *   #/prices                other vendors' prices (?week=2026-11-09; was #/harvest/prices)
+ *   #/qc/gagal              the shop's failed fruits; #/qc/gagal/<fruit code> report one (tree:A7: fruit not known)
  *   #/qc                    the shop team's grading page, on its own (no tabs); #/qc/<fruit code> one fruit
  *   #/more                  the pages used less: schedule, variants, workers, kupas boxes, guide
  *   #/schedule              routines (sprays, fertiliser rounds)
@@ -49,6 +50,8 @@ export interface Route {
   kupas: boolean;
   /** #/grades: the grading board. */
   board: boolean;
+  /** #/qc/gagal: the shop's failed fruits (fruitCode: the fruit being reported, or tree:A7 for a tree's unknown fruit). */
+  qcFail: boolean;
   params: URLSearchParams;
   /** Path without query, e.g. "/trees/A12". */
   path: string;
@@ -81,6 +84,7 @@ export function parseHash(hash: string): Route {
   let prices = false;
   let kupas = false;
   let board = false;
+  let qcFail = false;
   let known = true;
 
   if (segs.length === 0) {
@@ -101,7 +105,10 @@ export function parseHash(hash: string): Route {
     else if (tab === 'guide' && segs.length === 2) topicId = decodeURIComponent(segs[1]);
     else if (tab === 'reports' && segs.length === 2) reportId = decodeURIComponent(segs[1]);
     else if (tab === 'problems' && segs.length === 2) caseId = decodeURIComponent(segs[1]);
-    else if (tab === 'qc' && segs.length === 2) fruitCode = decodeURIComponent(segs[1]);
+    else if (tab === 'qc' && segs[1] === 'gagal' && segs.length <= 3) {
+      qcFail = true;
+      fruitCode = segs[2] ? decodeURIComponent(segs[2]) : null;
+    } else if (tab === 'qc' && segs.length === 2) fruitCode = decodeURIComponent(segs[1]);
     else if (tab === 'harvest' && segs[1] === 'fruits' && segs.length <= 3) {
       fruits = true;
       fruitCode = segs[2] ? decodeURIComponent(segs[2]) : null;
@@ -112,8 +119,8 @@ export function parseHash(hash: string): Route {
   } else {
     known = false;
   }
-  const pageKey = segs[0] === 'count' ? 'count' : prices ? 'prices' : kupas ? 'kupas' : board ? 'board' : fruits ? `fruits:${fruitCode ?? ''}` : `${tab}:${treeId ?? topicId ?? reportId ?? caseId ?? fruitCode ?? ''}`;
-  return { tab, treeId, topicId, reportId, caseId, fruits, fruitCode, prices, kupas, board, params, path, pageKey, known };
+  const pageKey = segs[0] === 'count' ? 'count' : prices ? 'prices' : kupas ? 'kupas' : board ? 'board' : fruits ? `fruits:${fruitCode ?? ''}` : `${tab}:${qcFail ? 'gagal:' : ''}${treeId ?? topicId ?? reportId ?? caseId ?? fruitCode ?? ''}`;
+  return { tab, treeId, topicId, reportId, caseId, fruits, fruitCode, prices, kupas, board, qcFail, params, path, pageKey, known };
 }
 
 // ---- store ----
@@ -250,6 +257,8 @@ export const kupasUrl = () => '/harvest/kupas';
 export const boardUrl = () => '/grades';
 /** The shop team's grading page, or one fruit on it. */
 export const qcUrl = (key?: string) => (key ? `/qc/${encodeURIComponent(key)}` : '/qc');
+/** The shop's failed fruits, or the form for one fruit (tree:A7 for a tree's fruit not known). */
+export const qcFailUrl = (key?: string) => (key ? `/qc/gagal/${encodeURIComponent(key)}` : '/qc/gagal');
 /** The Count page, optionally on one block. */
 export const countUrl = (block?: string) => (block ? `/count?block=${encodeURIComponent(block)}` : '/count');
 

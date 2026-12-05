@@ -23,6 +23,7 @@ const { floweredOnFor } = require('./season');
 const { processPhotos, createReport, reportExists } = require('./reports');
 const C = require('./cropData');
 const G = require('./grading');
+const W = require('./window');
 const S = require('./shared'); // generated from the webapp's src/shared: triage, labels, health words
 
 // ---------- flow tokens ----------
@@ -186,9 +187,11 @@ async function saveHarvestFromFlow({ tree, items: typed, flowToken, workerPhone 
     const out = await C.saveHarvest({ id, tree, date: today, fruits: items.length, weightKg, items, floweredOn: floweredOnFor(season, today), workerPhone });
     // The tree's grade says where its fruit goes: banana leaves (High), the kupas station (Mid, Low), or QC.
     const grade = (await G.treeGradeLines(C.byTree, tree.id, items)).join('\n');
+    // Picked outside its variety's good window, or the tree's fruit failing in the store: QC first (lib/window.js).
+    const warn = out.duplicate ? '' : (await W.windowLines(require('./firestore').db, tree, today)).join('\n');
     if (out.duplicate) return done([`Panen ${tree.id} ini sudah tersimpan sebelumnya.`, grade].filter(Boolean).join('\n\n'), '✅ Sudah tercatat', id);
     console.log(`Harvest ${id} for ${tree.id}: ${items.length} fruits, ${weightKg} kg`);
-    return done([summary, grade].filter(Boolean).join('\n\n'), '✅ Panen tersimpan', id);
+    return done([summary, grade, warn].filter(Boolean).join('\n\n'), '✅ Panen tersimpan', id);
   } catch (err) {
     console.error('Saving harvest failed:', err);
     return notSaved('Panen tidak dapat disimpan. Silakan coba lagi.');

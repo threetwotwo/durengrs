@@ -135,6 +135,8 @@ export interface TreeGrade {
   fruitCode?: string;
   weightG?: number;
   from?: 'sheet' | 'webapp' | 'toko' | 'whatsapp-qc';
+  /** Ripeness when opened (shop QC page): not scored, evidence for the harvest window (shared/harvestWindow). */
+  ripeness?: import('../shared/harvestWindow').Ripeness;
   at?: string;
 }
 

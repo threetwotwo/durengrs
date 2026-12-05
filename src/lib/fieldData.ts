@@ -1,4 +1,4 @@
-import { Timestamp, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { Timestamp, addDoc, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
 import type { BloomPart, TreeBloom } from './guide';
 import type { ReportPhoto } from '../types';
@@ -434,4 +434,15 @@ export async function restoreTree(treeId: string): Promise<'restored' | 'already
 export async function saveTreeGrade(id: string, g: Omit<import('./grading').TreeGrade, 'id'>): Promise<void> {
   const clean = Object.fromEntries(Object.entries(g).filter(([, v]) => v !== undefined && v !== ''));
   await setDoc(doc(db, 'treeGrades', id), { ...clean, at: new Date().toISOString(), updatedAt: serverTimestamp() });
+}
+
+/** A fruit that failed in the store (shop QC page, Buah gagal): fruitFeedback/{auto}. */
+export async function saveFruitFeedback(f: Omit<import('../shared/harvestWindow').FruitFeedback, 'id'>): Promise<string> {
+  const clean = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined && v !== ''));
+  const ref = await addDoc(collection(db, 'fruitFeedback'), { ...clean, at: new Date().toISOString() });
+  return ref.id;
+}
+
+export async function removeFruitFeedback(id: string): Promise<void> {
+  await deleteDoc(doc(db, 'fruitFeedback', id));
 }

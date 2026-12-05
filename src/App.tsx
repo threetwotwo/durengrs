@@ -61,7 +61,7 @@ const AppContent: React.FC = () => {
         ) : (
           <ErrorBoundary key={lang} resetKey={route.pageKey}>
             <Suspense fallback={<div className="m-4 h-64 rounded-xl bg-white border border-slate-200 animate-pulse" />}>
-              <QcStationPage fruitKey={route.fruitCode} />
+              <QcStationPage fruitKey={route.fruitCode} fail={route.qcFail} />
             </Suspense>
           </ErrorBoundary>
         )}

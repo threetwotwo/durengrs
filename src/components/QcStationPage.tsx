@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { navigate, qcUrl } from '../lib/router';
+import { navigate, qcFailUrl, qcUrl } from '../lib/router';
+import type { Ripeness } from '../shared/harvestWindow';
+import { FailForm, FailList } from './QcFailed';
 import { saveTreeGrade } from '../lib/fieldData';
 import { CRITERIA, MGMT, type QcKey, currentScores, sampleTotal } from '../lib/grading';
 import type { FruitRow } from '../lib/fruits';
@@ -30,50 +32,87 @@ const readName = () => {
 const KEBUN = CRITERIA.filter((c) => c.from);
 
 /**
- * The shop team's grading page (#/qc), on its own: the fruits picked in the last two weeks that nobody has graded,
- * the trees with no grade yet first; tap one, open the fruit, score the six shop criteria (the farm team's three come
- * from Laporan PANEN), save. The fruit's grading grades its tree (lib/grading.ts).
+ * The shop team's page (#/qc), on its own, two tabs. Nilai buah: the fruits picked in the last two weeks that nobody
+ * has graded, the trees with no grade yet first; tap one, open the fruit, score the six shop criteria (the farm
+ * team's three come from Laporan PANEN) and its ripeness, save; the fruit's grading grades its tree
+ * (lib/grading.ts). Buah gagal (#/qc/gagal): a fruit that turned out a reject in the store (QcFailed.tsx).
  */
-export const QcStationPage: React.FC<{ fruitKey: string | null }> = ({ fruitKey }) => {
+export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }> = ({ fruitKey, fail }) => {
   const { t } = useT();
   const fruits = useFruits();
-  const { treeGrades } = useFarm();
+  const { treeGrades, fruitFeedback } = useFarm();
   const graded = useMemo(() => new Map(treeGrades.map((g) => [g.id, g])), [treeGrades]);
+  const failed = useMemo(() => new Set(fruitFeedback.map((x) => x.fruitKey).filter(Boolean)), [fruitFeedback]);
   const from = addDays(todayStr(), -DAYS);
   const recent = useMemo(() => fruits.filter((f) => f.date >= from && f.treeId), [fruits, from]);
-  const f = fruitKey ? fruits.find((x) => x.key === fruitKey) : undefined;
+  const f = fruitKey && !fruitKey.startsWith('tree:') ? fruits.find((x) => x.key === fruitKey) : undefined;
+  const week = addDays(todayStr(), -7);
+  const failedThisWeek = fruitFeedback.filter((x) => x.openedDate >= week).length;
+  const tabs = [
+    [false, qcUrl(), t('qcs.tab.grade')],
+    [true, qcFailUrl(), failedThisWeek ? `${t('qcs.tab.fail')} · ${failedThisWeek}` : t('qcs.tab.fail')],
+  ] as const;
 
   return (
     <div className="max-w-2xl mx-auto pb-10">
       <header className="sticky top-0 z-20 bg-slate-900 text-white">
         <div className="flex items-center gap-2 h-14 px-4">
           {fruitKey ? (
-            <Link to={qcUrl()} replace className="-ml-2 p-2 rounded-lg hover:bg-slate-800" aria-label={t('qcs.back')}>
+            <Link to={fail ? qcFailUrl() : qcUrl()} replace className="-ml-2 p-2 rounded-lg hover:bg-slate-800" aria-label={t('qcs.back')}>
               <ArrowLeft className="w-5 h-5" />
             </Link>
           ) : null}
-          <h1 className="font-bold text-base mr-auto">{t('qcs.title')}</h1>
+          <h1 className="font-bold text-base mr-auto">{fruitKey ? (fail ? t('qcs.tab.fail') : t('qcs.tab.grade')) : t('qcs.title')}</h1>
           <LanguageToggle />
         </div>
+        {!fruitKey && (
+          <nav aria-label={t('qcs.title')} className="flex px-2">
+            {tabs.map(([isFail, to, label]) => {
+              const on = !!fail === isFail;
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  replace
+                  aria-current={on ? 'page' : undefined}
+                  className={`flex-1 text-center py-2.5 text-sm font-semibold border-b-[3px] transition-colors ${on ? (isFail ? 'border-rose-400 text-white' : 'border-emerald-400 text-white') : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+        )}
       </header>
-      {fruitKey ? (
+      {fail ? (
+        fruitKey ? (
+          f || fruitKey.startsWith('tree:') ? (
+            <FailForm key={fruitKey} fruit={f} treeId={f ? String(f.treeId) : fruitKey.slice(5)} />
+          ) : (
+            <p className="m-4 p-6 bg-white rounded-xl border border-slate-200 text-sm text-slate-600 text-center">{t('qcs.notFound')}</p>
+          )
+        ) : (
+          <FailList fruits={fruits} />
+        )
+      ) : fruitKey ? (
         f ? (
           <GradeFruit key={f.key} f={f} existing={graded.get(sampleId(f))} />
         ) : (
           <p className="m-4 p-6 bg-white rounded-xl border border-slate-200 text-sm text-slate-600 text-center">{t('qcs.notFound')}</p>
         )
       ) : (
-        <FruitList fruits={recent} graded={graded} />
+        <FruitList fruits={recent} graded={graded} failed={failed} />
       )}
     </div>
   );
 };
 
 /** The fruits waiting: trees with no grade first, then new fruits of graded trees; the ones done this fortnight folded. */
-const FruitList: React.FC<{ fruits: FruitRow[]; graded: Map<string, any> }> = ({ fruits, graded }) => {
+const FruitList: React.FC<{ fruits: FruitRow[]; graded: Map<string, any>; failed: Set<string | undefined> }> = ({ fruits, graded, failed }) => {
   const { t } = useT();
   const newest = (a: FruitRow, b: FruitRow) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key, undefined, { numeric: true });
-  const todo = fruits.filter((f) => !graded.has(sampleId(f)));
+  // A fruit already reported failed needs no grading.
+  const todo = fruits.filter((f) => !graded.has(sampleId(f)) && !failed.has(`${f.harvest.id}/${f.index}`));
   const noGrade = todo.filter((f) => !f.tg).sort(newest);
   const more = todo.filter((f) => f.tg).sort(newest);
   const done = fruits.filter((f) => graded.has(sampleId(f))).sort(newest);
@@ -174,6 +213,7 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
   const [photos, setPhotos] = useState<ReportPhoto[]>(existing?.photos || []);
   const [uploading, setUploading] = useState(0);
   const [by, setBy] = useState(existing?.by || readName());
+  const [ripeness, setRipeness] = useState<Ripeness | undefined>(existing?.ripeness);
   const [state, setState] = useState<SaveState>('idle');
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -200,6 +240,7 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
         fruitCode: f.code,
         weightG: Math.round(f.weightG),
         from: 'toko',
+        ripeness,
       });
       try {
         const g = sampleTotal({ qc: { ...kebun, ...qc } });
@@ -255,6 +296,29 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
             }}
           />
         ))}
+      </fieldset>
+      {/* Ripeness when opened: not scored, it shows when in the season good fruit comes (the harvest window). */}
+      <fieldset className="px-4 py-3 bg-white mt-3 border-y border-slate-200">
+        <legend className="sr-only">{t('qcs.ripe')}</legend>
+        <p className="text-sm font-semibold text-slate-800">{t('qcs.ripe')}</p>
+        <p className="text-xs text-slate-500 mb-2">{t('qcs.ripe.hint')}</p>
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t('qcs.ripe')}>
+          {(['kurang', 'pas', 'lewat'] as const).map((r) => (
+            <button
+              key={r}
+              type="button"
+              role="radio"
+              aria-checked={ripeness === r}
+              onClick={() => {
+                setRipeness(ripeness === r ? undefined : r);
+                setState('idle');
+              }}
+              className={`min-h-11 rounded-xl border text-sm font-semibold transition-colors active:scale-95 ${ripeness === r ? (r === 'pas' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-amber-500 border-amber-500 text-white') : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}
+            >
+              {t(`qcs.ripe.${r}`)}
+            </button>
+          ))}
+        </div>
       </fieldset>
       <div className="px-4 py-3 bg-white mt-3 border-y border-slate-200 space-y-3">
         <QcPhotos photos={photos} setPhotos={setPhotos} uploading={uploading} setUploading={setUploading} tree={tree} name={sampleId(f)} />

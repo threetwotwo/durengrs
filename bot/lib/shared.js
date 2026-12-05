@@ -29,6 +29,7 @@ __export(index_exports, {
   CASE_UPDATES: () => CASE_UPDATES,
   DEFAULT_LABEL_RULES: () => DEFAULT_LABEL_RULES,
   ENGINE_STAGE_WORDS: () => ENGINE_STAGE_WORDS,
+  FAIL_REASONS: () => FAIL_REASONS,
   FARM_STAGES: () => FARM_STAGES,
   FARM_STAGE_INFO: () => FARM_STAGE_INFO,
   FIXED_PCT: () => FIXED_PCT,
@@ -40,20 +41,26 @@ __export(index_exports, {
   IMPROVING: () => IMPROVING,
   ISSUES: () => ISSUES,
   ISSUE_INFO: () => ISSUE_INFO,
+  MAX_BAD: () => MAX_BAD,
+  MIN_OUTCOMES: () => MIN_OUTCOMES,
   MOVE_PCT: () => MOVE_PCT,
   PHOTO_CACHE_CONTROL: () => PHOTO_CACHE_CONTROL,
   PHOTO_SIZES: () => PHOTO_SIZES,
+  REASON_RIPENESS: () => REASON_RIPENESS,
   RECHECK_DAYS: () => RECHECK_DAYS,
+  SEASON_GAP_DAYS: () => SEASON_GAP_DAYS,
   SEASON_TASK_OF: () => SEASON_TASK_OF,
   STOCK_UNITS: () => STOCK_UNITS,
   TREATMENT_PRODUCTS: () => TREATMENT_PRODUCTS,
   TREATMENT_WORDS: () => TREATMENT_WORDS,
   TREATS: () => TREATS,
   TRIAGE_RULES_VERSION: () => TRIAGE_RULES_VERSION,
+  WEEK: () => WEEK,
   byTime: () => byTime,
   checkLabelRules: () => checkLabelRules,
   dayTotal: () => dayTotal,
   doseSuggestion: () => doseSuggestion,
+  fruitOutcomes: () => fruitOutcomes,
   fruitRemaining: () => fruitRemaining,
   healthOf: () => healthOf,
   isAction: () => isAction,
@@ -68,17 +75,23 @@ __export(index_exports, {
   newItemId: () => newItemId,
   normalize: () => normalize,
   normalizeUnit: () => normalizeUnit,
+  outsideWindow: () => outsideWindow,
   packFromName: () => packFromName,
   priceFlags: () => priceFlags,
   regularPerKg: () => regularPerKg,
+  seasonDay: () => seasonDay,
+  seasonStart: () => seasonStart,
+  shelfDays: () => shelfDays,
   stageMismatch: () => stageMismatch,
   stockBalances: () => stockBalances,
   stockLevel: () => stockLevel,
   stockQty: () => stockQty,
   toItemUnit: () => toItemUnit,
   treatmentsInText: () => treatmentsInText,
+  treeKpi: () => treeKpi,
   triageText: () => triageText,
   vendorKey: () => vendorKey,
+  windowStats: () => windowStats,
   wordHits: () => wordHits,
   workerReply: () => workerReply,
   worstHealth: () => worstHealth
@@ -797,6 +810,106 @@ function addDaysIso(date, days) {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
+
+// src/shared/harvestWindow.ts
+var FAIL_REASONS = ["pucat", "belang", "tidakManis", "pahit", "berair", "mentah", "lewatMatang", "busuk", "dagingTipis"];
+var REASON_RIPENESS = { mentah: "kurang", pucat: "kurang", lewatMatang: "lewat", berair: "lewat" };
+var SEASON_GAP_DAYS = 60;
+var WEEK = 7;
+var MIN_OUTCOMES = 15;
+var MAX_BAD = 0.25;
+var day = (d) => Math.round(Date.parse(`${d}T00:00:00Z`) / 864e5);
+function seasonStart(date, pickDays) {
+  const days = [...new Set(pickDays.filter((d) => d <= date))].sort();
+  let start = date;
+  for (let i = days.length - 1; i >= 0; i--) {
+    if (day(start) - day(days[i]) > SEASON_GAP_DAYS) break;
+    start = days[i];
+  }
+  return start;
+}
+var seasonDay = (date, pickDays) => day(date) - day(seasonStart(date, pickDays)) + 1;
+var shelfDays = (pickDate, openedDate) => pickDate && openedDate ? Math.max(0, day(openedDate) - day(pickDate)) : void 0;
+function windowStats(outcomes) {
+  const byVariety = /* @__PURE__ */ new Map();
+  for (const o of outcomes) if (o.variety) byVariety.set(o.variety, [...byVariety.get(o.variety) || [], o]);
+  return [...byVariety.entries()].map(([variety, list]) => {
+    const max = Math.max(...list.map((o) => Math.ceil(o.seasonDay / WEEK)));
+    const weeks = Array.from({ length: max }, (_, i) => {
+      const inWeek = list.filter((o) => Math.ceil(o.seasonDay / WEEK) === i + 1);
+      return { week: i + 1, n: inWeek.length, bad: inWeek.filter((o) => o.bad).length };
+    });
+    const shelfOf = (s) => s === void 0 ? void 0 : s <= 1 ? "0-1" : s <= 3 ? "2-3" : "4+";
+    const shelf = ["0-1", "2-3", "4+"].map((label) => {
+      const inBin = list.filter((o) => shelfOf(o.shelfDays) === label);
+      return { label, n: inBin.length, bad: inBin.filter((o) => o.bad).length };
+    });
+    return { variety, weeks, shelf, n: list.length, bad: list.filter((o) => o.bad).length, window: goodWindow(weeks, list.length) };
+  }).sort((a, b) => b.n - a.n);
+}
+function goodWindow(weeks, n) {
+  if (n < MIN_OUTCOMES) return null;
+  let best = null;
+  let start = null;
+  let last = null;
+  const close = () => {
+    if (start !== null && last !== null && (!best || last - start > best[1] - best[0])) best = [start, last];
+  };
+  for (const w of weeks) {
+    if (w.n < 2) continue;
+    if (w.bad / w.n <= MAX_BAD) {
+      if (start === null) start = w.week;
+      last = w.week;
+    } else {
+      close();
+      start = last = null;
+    }
+  }
+  close();
+  if (!best) return null;
+  const [a, b] = best;
+  return { from: (a - 1) * WEEK + 1, to: b * WEEK };
+}
+function outsideWindow(seasonDayOfPick, w) {
+  if (!w) return null;
+  if (seasonDayOfPick < w.from) return "early";
+  if (seasonDayOfPick > w.to) return "late";
+  return null;
+}
+function fruitOutcomes(harvests, variantOf, gradeOf, feedback) {
+  const pickDays = /* @__PURE__ */ new Map();
+  for (const h of harvests) pickDays.set(h.treeId, [...pickDays.get(h.treeId) || [], h.date]);
+  const failed = new Map(feedback.filter((f) => f.fruitKey).map((f) => [f.fruitKey, f]));
+  const out = [];
+  for (const h of harvests)
+    (h.items || []).forEach((_, i) => {
+      const variety = variantOf(h.treeId);
+      if (!variety) return;
+      const sd = seasonDay(h.date, pickDays.get(h.treeId) || []);
+      const fb = failed.get(`${h.id}/${i}`);
+      if (fb) return out.push({ variety, seasonDay: sd, bad: true, shelfDays: shelfDays(h.date, fb.openedDate) });
+      const g = gradeOf(`${h.id}-${i}`);
+      if (g && g !== "ungraded") out.push({ variety, seasonDay: sd, bad: g === "low" });
+    });
+  return out;
+}
+function treeKpi(treeId, harvests, isGraded, feedback) {
+  const mine = harvests.filter((h) => h.treeId === treeId);
+  const days = mine.map((h) => h.date);
+  const lastPick = [...days].sort().pop();
+  const since = lastPick ? seasonStart(lastPick, days) : void 0;
+  const season = mine.filter((h) => since && h.date >= since);
+  let picked = 0;
+  let graded = 0;
+  for (const h of season)
+    (h.items || []).forEach((_, i) => {
+      picked++;
+      if (isGraded(`${h.id}-${i}`)) graded++;
+    });
+  const fails = feedback.filter((f) => f.treeId === treeId && (!since || (f.pickDate || f.openedDate) >= since)).sort((a, b) => (b.openedDate || "").localeCompare(a.openedDate || ""));
+  const rate = picked ? fails.length / picked : void 0;
+  return { since, picked, graded, failed: fails.length, rate, recheck: fails.length >= 2 && (rate ?? 1) >= 0.2, last: fails[0] };
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ACTIONS,
@@ -808,6 +921,7 @@ function addDaysIso(date, days) {
   CASE_UPDATES,
   DEFAULT_LABEL_RULES,
   ENGINE_STAGE_WORDS,
+  FAIL_REASONS,
   FARM_STAGES,
   FARM_STAGE_INFO,
   FIXED_PCT,
@@ -819,20 +933,26 @@ function addDaysIso(date, days) {
   IMPROVING,
   ISSUES,
   ISSUE_INFO,
+  MAX_BAD,
+  MIN_OUTCOMES,
   MOVE_PCT,
   PHOTO_CACHE_CONTROL,
   PHOTO_SIZES,
+  REASON_RIPENESS,
   RECHECK_DAYS,
+  SEASON_GAP_DAYS,
   SEASON_TASK_OF,
   STOCK_UNITS,
   TREATMENT_PRODUCTS,
   TREATMENT_WORDS,
   TREATS,
   TRIAGE_RULES_VERSION,
+  WEEK,
   byTime,
   checkLabelRules,
   dayTotal,
   doseSuggestion,
+  fruitOutcomes,
   fruitRemaining,
   healthOf,
   isAction,
@@ -847,17 +967,23 @@ function addDaysIso(date, days) {
   newItemId,
   normalize,
   normalizeUnit,
+  outsideWindow,
   packFromName,
   priceFlags,
   regularPerKg,
+  seasonDay,
+  seasonStart,
+  shelfDays,
   stageMismatch,
   stockBalances,
   stockLevel,
   stockQty,
   toItemUnit,
   treatmentsInText,
+  treeKpi,
   triageText,
   vendorKey,
+  windowStats,
   wordHits,
   workerReply,
   worstHealth
