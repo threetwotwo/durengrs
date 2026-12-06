@@ -257,7 +257,8 @@ export const pricesUrl = () => '/prices';
 export const kupasUrl = () => '/harvest/kupas';
 export const boardUrl = () => '/grades';
 /** The shop team's grading page, or one fruit on it. */
-export const qcUrl = (key?: string) => (key ? `/qc/${encodeURIComponent(key)}` : '/qc');
+/** The shop's grading page, or one fruit on it; `from`: where to go back to after saving (the Panen page, a fruit). */
+export const qcUrl = (key?: string, from?: string) => (key ? `/qc/${encodeURIComponent(key)}${from ? `?from=${encodeURIComponent(from)}` : ''}` : '/qc');
 /** The shop's failed fruits, or the form for one fruit (tree:A7 for a tree's fruit not known). */
 export const qcFailUrl = (key?: string) => (key ? `/qc/gagal/${encodeURIComponent(key)}` : '/qc/gagal');
 /** The Count page, optionally on one block. */

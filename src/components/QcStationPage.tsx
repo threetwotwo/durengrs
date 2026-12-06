@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Search } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { navigate, qcFailUrl, qcUrl } from '../lib/router';
+import { navigate, qcFailUrl, qcUrl, useRoute } from '../lib/router';
 import type { Ripeness } from '../shared/harvestWindow';
 import { FailForm, FailList } from './QcFailed';
 import { saveTreeGrade } from '../lib/fieldData';
@@ -40,6 +40,9 @@ const KEBUN = CRITERIA.filter((c) => c.from);
  */
 export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }> = ({ fruitKey, fail }) => {
   const { t } = useT();
+  // Came from the Panen page or a fruit's page (admins): back there after saving, else to the list.
+  const cameFrom = useRoute().params.get('from');
+  const back = cameFrom && cameFrom.startsWith('/') && !cameFrom.startsWith('//') ? cameFrom : fail ? qcFailUrl() : qcUrl();
   const fruits = useFruits();
   const { treeGrades, fruitFeedback } = useFarm();
   const graded = useMemo(() => new Map(treeGrades.map((g) => [g.id, g])), [treeGrades]);
@@ -59,7 +62,7 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }
       <header className="sticky top-0 z-20 bg-slate-900 text-white">
         <div className="flex items-center gap-2 h-14 px-4">
           {fruitKey ? (
-            <Link to={fail ? qcFailUrl() : qcUrl()} replace className="-ml-2 p-2 rounded-lg hover:bg-slate-800" aria-label={t('qcs.back')}>
+            <Link to={back} replace className="-ml-2 p-2 rounded-lg hover:bg-slate-800" aria-label={t('qcs.back')}>
               <ArrowLeft className="w-5 h-5" />
             </Link>
           ) : null}
@@ -98,19 +101,19 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }
         )
       ) : fruitKey ? (
         f ? (
-          <GradeFruit key={f.key} f={f} existing={graded.get(sampleId(f))} />
+          <GradeFruit key={f.key} f={f} existing={graded.get(sampleId(f))} back={back} />
         ) : (
           <p className="m-4 p-6 bg-white rounded-xl border border-slate-200 text-sm text-slate-600 text-center">{t('qcs.notFound')}</p>
         )
       ) : (
-        <FruitList fruits={recent} graded={graded} failed={failed} />
+        <FruitList fruits={recent} all={fruits} graded={graded} failed={failed} />
       )}
     </div>
   );
 };
 
 /** The fruits waiting: trees with no grade first, then new fruits of graded trees; the ones done this fortnight folded. */
-const FruitList: React.FC<{ fruits: FruitRow[]; graded: Map<string, any>; failed: Set<string | undefined> }> = ({ fruits, graded, failed }) => {
+const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<string, any>; failed: Set<string | undefined> }> = ({ fruits, all, graded, failed }) => {
   const { t } = useT();
   const newest = (a: FruitRow, b: FruitRow) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key, undefined, { numeric: true });
   // A fruit already reported failed needs no grading.
@@ -118,6 +121,9 @@ const FruitList: React.FC<{ fruits: FruitRow[]; graded: Map<string, any>; failed
   const noGrade = todo.filter((f) => !f.tg).sort(newest);
   const more = todo.filter((f) => f.tg).sort(newest);
   const done = fruits.filter((f) => graded.has(sampleId(f))).sort(newest);
+  const [q, setQ] = useState('');
+  const search = q.trim().toUpperCase().replace(/\s+/g, '');
+  const found = search ? all.filter((f) => String(f.treeId || '').toUpperCase().startsWith(search) || (f.code || '').toUpperCase().includes(search)).sort(newest).slice(0, 60) : [];
   const [[flash, flashKey]] = useState(() => {
     try {
       const v = [sessionStorage.getItem('cilowong.qc.saved'), sessionStorage.getItem('cilowong.qc.savedKey')];
@@ -137,9 +143,33 @@ const FruitList: React.FC<{ fruits: FruitRow[]; graded: Map<string, any>; failed
         </p>
       )}
       <p className="text-sm text-slate-600">{t('qcs.intro', { days: DAYS })}</p>
+      {/* Any fruit of a tree, graded or not, to grade again (the newest fruit's grading sets the tree's grade). */}
+      <label className="relative block">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" aria-hidden="true" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('qcs.search')}
+          aria-label={t('qcs.search')}
+          className={`${inputCls} pl-9 !h-12 text-base uppercase placeholder:normal-case`}
+          autoCapitalize="characters"
+        />
+      </label>
+      {search ? (
+        <section>
+          <h2 className="text-sm font-bold text-slate-800">
+            {t('qcs.found', { q: search })} <span className="font-normal text-slate-500">· {found.length}</span>
+          </h2>
+          <p className="text-xs text-slate-500 mb-2">{t('qcs.found.hint')}</p>
+          {found.length ? <Cards list={found} graded={graded} own /> : <p className="p-4 bg-white rounded-xl border border-slate-200 text-sm text-slate-500 text-center">{t('qcf.none')}</p>}
+        </section>
+      ) : (
+        <>
       <Section title={t('qcs.noGrade')} hint={t('qcs.noGrade.hint')} list={noGrade} tone="new" empty={t('qcs.noGrade.none')} />
       <Section title={t('qcs.more')} hint={t('qcs.more.hint')} list={more} />
-      {done.length > 0 && (
+        </>
+      )}
+      {!search && done.length > 0 && (
         <details className="group" open={!!flashKey && done.some((f) => f.key === flashKey)}>
           <summary className="cursor-pointer list-none flex items-center gap-1.5 text-sm font-bold text-slate-700 py-1">
             <ChevronRight className="w-4 h-4 transition-transform group-open:rotate-90" />
@@ -167,7 +197,7 @@ const Section: React.FC<{ title: string; hint: string; list: FruitRow[]; tone?: 
   );
 };
 
-const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: string | null }> = ({ list, graded, lit }) => {
+const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: string | null; own?: boolean }> = ({ list, graded, lit, own }) => {
   const { t, locale } = useT();
   const variety = useVarietyName();
   const day = (d: string) => (d === todayStr() ? t('fr.today') : d === addDays(todayStr(), -1) ? t('fr.yesterday') : formatShortDate(d));
@@ -186,7 +216,14 @@ const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: strin
                   {day(f.date)} · {f.code ? shortCode(f.code) : ''} · {Math.round(f.weightG).toLocaleString(locale)} g
                 </span>
               </span>
-              {total ? <GradeTag grade={total.grade} pct={total.complete ? total.pct : undefined} /> : f.tg ? <GradeTag grade={f.tg.total.grade} /> : null}
+              {/* Its own grade; in a search, an ungraded fruit says so (not its tree's grade). */}
+              {total ? (
+                <GradeTag grade={total.grade} pct={total.complete ? total.pct : undefined} />
+              ) : own ? (
+                <span className="text-xs text-slate-400">{t('gr.notGraded')}</span>
+              ) : f.tg ? (
+                <GradeTag grade={f.tg.total.grade} />
+              ) : null}
               <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
             </Link>
           </li>
@@ -197,7 +234,7 @@ const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: strin
 };
 
 /** One fruit: what the farm team scored, the six shop sliders, photos, a note, who graded; the total and save. */
-const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').TreeGrade }> = ({ f, existing }) => {
+const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').TreeGrade; back: string }> = ({ f, existing, back }) => {
   const { t, locale } = useT();
   const variety = useVarietyName();
   const tree = String(f.treeId || '').toUpperCase();
@@ -253,7 +290,7 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
       }
       // The tick shows for a moment, then back to the list, where the fruit lights up under "Sudah dinilai".
       setState('saved');
-      setTimeout(() => navigate(qcUrl(), { replace: true }), 1100);
+      setTimeout(() => navigate(back, { replace: true }), 1100);
     } catch (e) {
       console.error('Shop grading save failed:', e);
       setState('error');
@@ -271,6 +308,15 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
         <p className="text-sm text-slate-500 tabular">
           {formatShortDate(f.date)} · {f.code ? shortCode(f.code) : ''} · {Math.round(f.weightG).toLocaleString(locale)} g
         </p>
+        {existing && (() => {
+          const was = sampleTotal(existing);
+          return (
+            <p className="mt-2 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-50 text-sky-900 text-xs font-semibold">
+              {t('qcs.regrade')} · {t('qcs.was')} <GradeTag grade={was.grade} pct={was.complete ? was.pct : undefined} />
+              {existing.by ? <span className="font-normal">{t('qch.by', { who: existing.by })}</span> : null}
+            </p>
+          );
+        })()}
         <div className="mt-2.5">
           <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{t('qc.g.kebun')} · 15%</p>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
@@ -342,7 +388,7 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
             <span className="text-xs text-slate-500"> · {t('qc.progress', { n: MGMT.filter((c) => qc[c.key] !== undefined).length, total: MGMT.length })}</span>
           )}
         </span>
-        <SaveButton big state={state} onClick={save} disabled={!shopDone || uploading > 0 || !tree || state === 'saved'} label={t('qcs.save')} />
+        <SaveButton big state={state} onClick={save} disabled={!shopDone || uploading > 0 || !tree || state === 'saved'} label={existing ? t('qcs.saveAgain') : t('qcs.save')} />
         {!shopDone && <span className="w-full text-xs text-slate-500">{t('qcs.allSix')}</span>}
         {state === 'error' && <span role="alert" className="w-full text-xs text-rose-700">{t('fr.saveError')}</span>}
       </div>
