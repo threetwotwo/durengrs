@@ -187,6 +187,22 @@ const GRADE_TONE: Record<Grade, string> = {
 };
 
 /** A fruit's or tree's grade as a small tag: High, Mid, Low or Ungraded, with the total when it has one. */
+/**
+ * One fruit's grade as a small round marker, for tight places (the Panen table): H, MH, M, L in the grade's medal
+ * colour; ✕ when it failed in the store; a quiet dashed + when not graded yet.
+ */
+export const GradeDot: React.FC<{ grade?: Grade; failed?: boolean }> = ({ grade, failed }) => {
+  const { t } = useT();
+  const base = 'inline-flex items-center justify-center w-7 h-7 rounded-full border text-[10px] font-bold tabular shrink-0';
+  if (failed) return <span className={`${base} bg-rose-100 border-rose-300 text-rose-700`} aria-label={t('qcf.failed')}>✕</span>;
+  if (!grade || grade === 'ungraded') return <span className={`${base} bg-white border-dashed border-slate-300 text-slate-400 text-sm font-normal`} aria-label={t('gr.notGraded')}>+</span>;
+  return (
+    <span className={`${base} ${GRADE_TONE[grade]}`} aria-label={t(`qc.grade.${grade}`)}>
+      {{ high: 'H', midhigh: 'MH', mid: 'M', low: 'L' }[grade]}
+    </span>
+  );
+};
+
 export const GradeTag: React.FC<{ grade: Grade; pct?: number; size?: 'sm' | 'lg' }> = ({ grade, pct, size = 'sm' }) => {
   const { t, locale } = useT();
   return (
