@@ -111,17 +111,13 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }
 };
 
 /** The fruits waiting: trees with no grade first, then new fruits of graded trees; the ones done this fortnight folded. */
+/**
+ * The fruits, two views: Belum dinilai (the last two weeks' fruits nobody graded, trees with no grade first) and
+ * Sudah dinilai (graded ones, each with Nilai ulang). A search (tree or fruit code) looks through the whole season.
+ */
 const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<string, any>; failed: Set<string | undefined> }> = ({ fruits, all, graded, failed }) => {
   const { t } = useT();
   const newest = (a: FruitRow, b: FruitRow) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key, undefined, { numeric: true });
-  // A fruit already reported failed needs no grading.
-  const todo = fruits.filter((f) => !graded.has(sampleId(f)) && !failed.has(`${f.harvest.id}/${f.index}`));
-  const noGrade = todo.filter((f) => !f.tg).sort(newest);
-  const more = todo.filter((f) => f.tg).sort(newest);
-  const done = fruits.filter((f) => graded.has(sampleId(f))).sort(newest);
-  const [q, setQ] = useState('');
-  const search = q.trim().toUpperCase().replace(/\s+/g, '');
-  const found = search ? all.filter((f) => String(f.treeId || '').toUpperCase().startsWith(search) || (f.code || '').toUpperCase().includes(search)).sort(newest).slice(0, 60) : [];
   const [[flash, flashKey]] = useState(() => {
     try {
       const v = [sessionStorage.getItem('cilowong.qc.saved'), sessionStorage.getItem('cilowong.qc.savedKey')];
@@ -132,16 +128,37 @@ const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<str
       return [null, null];
     }
   });
+  // Just saved a grading: open on Sudah dinilai, where it lights up.
+  const [view, setView] = useState<'todo' | 'done'>(flashKey ? 'done' : 'todo');
+  const [q, setQ] = useState('');
+  const search = q.trim().toUpperCase().replace(/\s+/g, '');
+  // Searching looks through the season; otherwise the last two weeks.
+  const pool = search ? all.filter((f) => String(f.treeId || '').toUpperCase().startsWith(search) || (f.code || '').toUpperCase().includes(search)) : fruits;
+  const isDone = (f: FruitRow) => graded.has(sampleId(f));
+  // A fruit already reported failed needs no grading.
+  const todo = pool.filter((f) => !isDone(f) && !failed.has(`${f.harvest.id}/${f.index}`)).sort(newest);
+  const done = pool.filter(isDone).sort(newest);
+  const noGrade = todo.filter((f) => !f.tg);
+  const more = todo.filter((f) => f.tg);
+  const seg = (k: 'todo' | 'done', label: string, n: number) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={view === k}
+      onClick={() => setView(k)}
+      className={`flex-1 min-h-11 rounded-lg text-sm font-semibold transition-colors ${view === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+    >
+      {label} <span className={`ml-1 tabular ${view === k ? 'text-slate-500' : 'text-slate-400'}`}>{n}</span>
+    </button>
+  );
   return (
-    <div className="px-4 pt-4 space-y-5">
+    <div className="px-4 pt-4 space-y-4">
       {flash && (
         <p role="status" className="animate-pop flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm font-semibold text-emerald-900">
           <Check className="w-4 h-4" />
           {flash}
         </p>
       )}
-      <p className="text-sm text-slate-600">{t('qcs.intro', { days: DAYS })}</p>
-      {/* Any fruit of a tree, graded or not, to grade again (the newest fruit's grading sets the tree's grade). */}
       <label className="relative block">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" aria-hidden="true" />
         <input
@@ -153,30 +170,27 @@ const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<str
           autoCapitalize="characters"
         />
       </label>
-      {search ? (
+      <div role="tablist" aria-label={t('qcs.tab.grade')} className="flex gap-1 p-1 rounded-xl bg-slate-200/70">
+        {seg('todo', t('qcs.view.todo'), todo.length)}
+        {seg('done', t('qcs.view.done'), done.length)}
+      </div>
+      {search && <p className="text-xs text-slate-500 -mt-1">{t('qcs.searchAll', { q: search })}</p>}
+      {view === 'todo' ? (
+        todo.length ? (
+          <>
+            <Section title={t('qcs.noGrade')} hint={t('qcs.noGrade.hint')} list={noGrade} tone="new" />
+            <Section title={t('qcs.more')} hint={t('qcs.more.hint')} list={more} />
+          </>
+        ) : (
+          <p className="p-6 bg-white rounded-xl border border-slate-200 text-sm text-slate-500 text-center">{search ? t('qcf.none') : t('qcs.allDone')}</p>
+        )
+      ) : done.length ? (
         <section>
-          <h2 className="text-sm font-bold text-slate-800">
-            {t('qcs.found', { q: search })} <span className="font-normal text-slate-500">· {found.length}</span>
-          </h2>
-          <p className="text-xs text-slate-500 mb-2">{t('qcs.found.hint')}</p>
-          {found.length ? <Cards list={found} graded={graded} own /> : <p className="p-4 bg-white rounded-xl border border-slate-200 text-sm text-slate-500 text-center">{t('qcf.none')}</p>}
+          <p className="text-xs text-slate-500 mb-2">{t('qcs.done.hint')}</p>
+          <Cards list={done} graded={graded} lit={flashKey} regrade />
         </section>
       ) : (
-        <>
-      <Section title={t('qcs.noGrade')} hint={t('qcs.noGrade.hint')} list={noGrade} tone="new" empty={t('qcs.noGrade.none')} />
-      <Section title={t('qcs.more')} hint={t('qcs.more.hint')} list={more} />
-        </>
-      )}
-      {!search && done.length > 0 && (
-        <details className="group" open={!!flashKey && done.some((f) => f.key === flashKey)}>
-          <summary className="cursor-pointer list-none flex items-center gap-1.5 text-sm font-bold text-slate-700 py-1">
-            <ChevronRight className="w-4 h-4 transition-transform group-open:rotate-90" />
-            {t('qcs.done', { n: done.length })}
-          </summary>
-          <div className="mt-2">
-            <Cards list={done} graded={graded} lit={flashKey} />
-          </div>
-        </details>
+        <p className="p-6 bg-white rounded-xl border border-slate-200 text-sm text-slate-500 text-center">{t('qcf.none')}</p>
       )}
     </div>
   );
@@ -195,7 +209,7 @@ const Section: React.FC<{ title: string; hint: string; list: FruitRow[]; tone?: 
   );
 };
 
-const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: string | null; own?: boolean }> = ({ list, graded, lit, own }) => {
+const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: string | null; regrade?: boolean }> = ({ list, graded, lit, regrade }) => {
   const { t, locale } = useT();
   const variety = useVarietyName();
   const day = (d: string) => (d === todayStr() ? t('fr.today') : d === addDays(todayStr(), -1) ? t('fr.yesterday') : formatShortDate(d));
@@ -213,16 +227,21 @@ const Cards: React.FC<{ list: FruitRow[]; graded?: Map<string, any>; lit?: strin
                 <span className="block text-xs text-slate-500 tabular">
                   {day(f.date)} · {f.code ? shortCode(f.code) : ''} · {Math.round(f.weightG).toLocaleString(locale)} g
                 </span>
+                {/* Graded: its own grade, under the fruit; not yet: its tree's grade, muted (a hint, not this fruit's). */}
+                {total ? (
+                  <span className="block mt-1">
+                    <GradeTag grade={total.grade} pct={total.complete ? total.pct : undefined} />
+                    {mine?.by ? <span className="ml-1.5 text-[11px] text-slate-500">{t('qch.by', { who: mine.by })}</span> : null}
+                  </span>
+                ) : f.tg ? (
+                  <span className="block mt-0.5 text-[11px] text-slate-400">{t('qcs.treeIs', { g: t(`qc.grade.${f.tg.total.grade}`) })}</span>
+                ) : null}
               </span>
-              {/* Its own grade; in a search, an ungraded fruit says so (not its tree's grade). */}
-              {total ? (
-                <GradeTag grade={total.grade} pct={total.complete ? total.pct : undefined} />
-              ) : own ? (
-                <span className="text-xs text-slate-400">{t('gr.notGraded')}</span>
-              ) : f.tg ? (
-                <GradeTag grade={f.tg.total.grade} />
-              ) : null}
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              {regrade ? (
+                <span className="shrink-0 px-2.5 py-1.5 rounded-lg border border-sky-300 bg-sky-50 text-sky-900 text-xs font-bold">{t('gr.regradeBtn')}</span>
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
             </Link>
           </li>
         );

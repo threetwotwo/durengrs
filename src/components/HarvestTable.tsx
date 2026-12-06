@@ -9,7 +9,7 @@ import { sampleTotal } from '../lib/grading';
 import { diffDays, todayStr } from '../lib/treatments';
 import { Link } from './Link';
 import { recordUrl } from './LogParts';
-import { GradeTag, ScoreChip } from './HarvestBits';
+import { GradeDot, ScoreChip } from './HarvestBits';
 
 type HarvestEntry = Extract<LogEntry, { kind: 'harvest' }>;
 
@@ -129,32 +129,17 @@ export const HarvestTable: React.FC<{ entries: LogEntry[] }> = ({ entries }) => 
                       <span className="font-semibold text-slate-700">{t('common.blockN', { n: h.block })}</span>
                     )}
                   </td>
-                  {/* Each fruit: its grade (tap to grade again) or Grade, which opens it on the shop QC page; Gagal when it failed in the store. */}
-                  <td className={`${td} whitespace-normal min-w-[6.5rem]`}>
-                    <span className="flex flex-wrap gap-1">
+                  {/* Each fruit as a small marker: its grade, ✕ failed in the store, + not graded; tap to grade it (again) on the shop QC page. */}
+                  <td className={td}>
+                    <span className="flex items-center gap-1">
                       {(h.items || []).map((f, idx) => {
                         if (!f || !Number.isFinite(f.weightG) || !h.id) return null;
-                        const key = fruitKey(h as any, f, idx);
                         const g = gradeOf.get(`${h.id}-${idx}`);
-                        const label = t('gr.gradeOne', { code: f.code || `#${idx + 1}` });
-                        if (failed.has(`${h.id}/${idx}`))
-                          return (
-                            <span key={idx} className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[11px] font-bold">{t('qcf.failed')}</span>
-                          );
-                        return g && g.grade !== 'ungraded' ? (
-                          <Link key={idx} to={qcUrl(key, here)} onClick={(ev) => ev.stopPropagation()} title={`${t('gr.regradeBtn')}: ${f.code || ''}`} className="hover:opacity-80">
-                            <GradeTag grade={g.grade} />
-                          </Link>
-                        ) : (
-                          <Link
-                            key={idx}
-                            to={qcUrl(key, here)}
-                            onClick={(ev) => ev.stopPropagation()}
-                            aria-label={label}
-                            title={label}
-                            className="px-1.5 py-0.5 rounded-md border border-emerald-600 text-emerald-800 text-[11px] font-bold hover:bg-emerald-50"
-                          >
-                            + {t('gr.gradeBtn')}
+                        const isFailed = failed.has(`${h.id}/${idx}`);
+                        const label = `${f.code || `#${idx + 1}`}: ${isFailed ? t('qcf.failed') : g && g.grade !== 'ungraded' ? `${t(`qc.grade.${g.grade}`)}${g.complete ? ` ${num(g.pct, 1)}%` : ''} · ${t('gr.regradeBtn')}` : t('gr.gradeBtn')}`;
+                        return (
+                          <Link key={idx} to={qcUrl(fruitKey(h as any, f, idx), here)} onClick={(ev) => ev.stopPropagation()} title={label} aria-label={label} className="rounded-full hover:ring-2 hover:ring-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-600">
+                            <GradeDot grade={g?.grade} failed={isFailed} />
                           </Link>
                         );
                       })}
