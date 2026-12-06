@@ -19,6 +19,13 @@ import { useGuideData, StagePill } from './GuideWidgets';
 import { ProblemsByTree } from './Problems';
 import { RecordCard, RecordGrid, reportEntry } from './Record';
 import { Link } from './Link';
+import { compareTreeIds } from '../shared/treeOrder';
+
+/** Tree IDs for a card, in tree order (A2, A10, B1), the first 8 and how many more. */
+const treeList = (cases: Array<{ treeId: string }>, max = 8) => {
+  const ids = [...new Set(cases.map((c) => c.treeId))].sort(compareTreeIds);
+  return ids.length > max ? `${ids.slice(0, max).join(', ')} +${ids.length - max}` : ids.join(', ');
+};
 
 /**
  * Today: one screen that answers "what needs me now?".
@@ -129,10 +136,10 @@ export const Dashboard: React.FC = () => {
   const checkGaps = guideOn ? checks.filter((c) => c.status === 'gap').length : 0;
 
   const allNeeds: Array<React.ComponentProps<typeof NeedRow> & { key: string }> = [
-    { key: 'worse', icon: AlertOctagon, tone: 'danger', n: worse.length, title: t('today.need.worse'), sub: worse.map((c) => c.treeId).join(', '), to: '/problems' },
+    { key: 'worse', icon: AlertOctagon, tone: 'danger', n: worse.length, title: t('today.need.worse'), sub: treeList(worse), to: '/problems' },
     { key: 'red', icon: Siren, tone: 'danger', n: redTrees.length, title: t('today.need.red'), sub: redTrees.slice(0, 8).map((x) => x.id).join(', '), to: '/trees?health=merah' },
-    { key: 'due', icon: CalendarClock, tone: 'danger', n: dueCases.length, title: t('today.need.due'), sub: dueCases.slice(0, 8).map((c) => c.treeId).join(', '), to: '/problems?show=due' },
-    { key: 'untreated', icon: Stethoscope, tone: 'warn', n: untreated.length, title: t('today.need.untreated'), sub: untreated.slice(0, 8).map((c) => c.treeId).join(', '), to: '/problems' },
+    { key: 'due', icon: CalendarClock, tone: 'danger', n: dueCases.length, title: t('today.need.due'), sub: treeList(dueCases), to: '/problems?show=due' },
+    { key: 'untreated', icon: Stethoscope, tone: 'warn', n: untreated.length, title: t('today.need.untreated'), sub: treeList(untreated), to: '/problems' },
     { key: 'pick', icon: Wheat, tone: 'good', n: toPick, title: t('today.need.pick'), sub: t('hh.toPick.sub'), to: '/harvest' },
     { key: 'routines', icon: CalendarCheck, tone: 'danger', n: routinesDue, title: t('today.need.routines'), to: '/schedule' },
     { key: 'stale', icon: EyeOff, tone: 'warn', n: stale, title: t('today.need.stale'), sub: t('today.need.stale.sub', { n: trees.length }), to: '/trees?show=stale' },
@@ -159,7 +166,11 @@ export const Dashboard: React.FC = () => {
   const panen = useMemo(() => {
     const weekFrom = diffDaysBack(today, 6);
     const season = cropFunnel(crops, seasons, harvests, archivedHarvestTrees).harvested;
-    const latest = [...harvests].sort((a, b) => b.date.localeCompare(a.date) || normalizeTimestamp((b as any).createdAt) - normalizeTimestamp((a as any).createdAt)).slice(0, 5);
+    // The 5 newest, then newest day first and trees in order within a day (A2, A10, B1).
+    const latest = [...harvests]
+      .sort((a, b) => b.date.localeCompare(a.date) || normalizeTimestamp((b as any).createdAt) - normalizeTimestamp((a as any).createdAt))
+      .slice(0, 5)
+      .sort((a, b) => b.date.localeCompare(a.date) || compareTreeIds(a.treeId, b.treeId));
     // The latest harvests grouped by day, so the day is written once.
     const days: Array<[string, typeof latest]> = [];
     for (const h of latest) {

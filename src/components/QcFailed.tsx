@@ -13,6 +13,7 @@ import { Link } from './Link';
 import { inputCls } from './PageHeader';
 import { QcPhotos, SaveButton, type SaveState } from './QcBits';
 import { useVarietyName } from './useFruits';
+import { compareTreeIds } from '../shared/treeOrder';
 
 /** How far back a fruit can be picked from. */
 export const FAIL_DAYS = 21;
@@ -53,7 +54,8 @@ export const FailList: React.FC<{ fruits: FruitRow[] }> = ({ fruits }) => {
   const search = q.trim().toUpperCase().replace(/\s+/g, '');
   const list = fruits
     .filter((f) => f.date >= from && f.treeId && (!search || String(f.treeId).toUpperCase().startsWith(search) || (f.code || '').toUpperCase().includes(search)))
-    .sort((a, b) => b.date.localeCompare(a.date) || String(a.treeId).localeCompare(String(b.treeId), undefined, { numeric: true }));
+    // Trees in order (as on the labels' tree IDs); a tree's fruits newest first.
+    .sort((a, b) => compareTreeIds(a.treeId, b.treeId) || b.date.localeCompare(a.date));
   const shown = search ? list : list.slice(0, 40);
   const tree = allTrees.find((x) => x.id.toUpperCase() === search);
   const reported = [...fruitFeedback].sort((a, b) => (b.at || b.openedDate).localeCompare(a.at || a.openedDate)).slice(0, 30);

@@ -31,7 +31,7 @@ const ms = (t) =>
   t && typeof t.toMillis === 'function' ? t.toMillis() : t && typeof t.toDate === 'function' ? t.toDate().getTime() : t && t._seconds ? t._seconds * 1000 : Number(t) || 0;
 const num = (n, d = 1) => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: d });
 const digits = (p) => String(p || '').replace(/\D/g, '');
-const idOrder = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+const idOrder = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 const list = (ids, max = LIST_MAX) => {
   const u = [...new Set(ids.filter(Boolean))].sort(idOrder);
   return u.length > max ? `${u.slice(0, max).join(', ')} (+${u.length - max})` : u.join(', ');
@@ -193,14 +193,16 @@ function healthLines(data, phone, max = RECENT_MAX) {
     const when = at ? (old ? `${shortDay(R.todayStr(new Date(at)))} ${clock(at)} ` : `${clock(at)} `) : '';
     const mineToo = me && digits(r.workerPhone) === me;
     const w = mineToo ? 'Anda' : who(r.workerPhone);
-    return { at, text: `• ${when}*${r.treeId || '-'}*${w ? ` (${w})` : ''}${mineToo ? ' ✅' : ''} ${HEALTH_DOT[health] ? `${HEALTH_DOT[health]} ` : ''}${what || 'Foto pohon'}` };
+    return { at, tree: r.treeId || '', text: `• ${when}*${r.treeId || '-'}*${w ? ` (${w})` : ''}${mineToo ? ' ✅' : ''} ${HEALTH_DOT[health] ? `${HEALTH_DOT[health]} ` : ''}${what || 'Foto pohon'}` };
   };
   const today = (data.reports || []).map((r) => line(r, false)).sort((a, b) => b.at - a.at);
   const todayIds = new Set((data.reports || []).map((r) => r.id));
   const fill = today.length < RECENT_MIN
     ? (data.recentReports || []).filter((r) => !todayIds.has(r.id)).map((r) => line(r, true)).sort((a, b) => b.at - a.at)
     : [];
-  const lines = [...today.slice(0, max), ...fill.slice(0, Math.max(0, RECENT_MIN + 2 - today.length))].map((x) => x.text);
+  // The newest ones chosen, then listed in tree order (A2, A10, B1).
+  const byTree = (a, b) => idOrder(a.tree, b.tree) || b.at - a.at;
+  const lines = [...today.slice(0, max).sort(byTree), ...fill.slice(0, Math.max(0, RECENT_MIN + 2 - today.length)).sort(byTree)].map((x) => x.text);
   if (today.length > max) lines.push(`• … dan ${today.length - max} laporan lainnya`);
   return { lines, onlyEarlier: !today.length && fill.length > 0 };
 }
@@ -217,7 +219,9 @@ function harvestLines(data, date, phone = '', max = HARVEST_MAX, now = Date.now(
   const all = [...(data.recentHarvests || data.harvests || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)) || ms(b.createdAt) - ms(a.createdAt));
   if (!all.length) return [];
   const avg = (items, k) => num(items.reduce((n, f) => n + (Number(f[k]) || 0), 0) / items.length);
-  const lines = all.slice(0, max).map((h) => {
+  // The newest ones chosen; newest day first, trees in order within a day (A2, A10, B1).
+  const shown = all.slice(0, max).sort((a, b) => String(b.date).localeCompare(String(a.date)) || idOrder(a.treeId || '', b.treeId || ''));
+  const lines = shown.map((h) => {
     const day = h.date === date && dayWord(date, now).indexOf('pada') !== 0 ? capital(dayWord(date, now)) : shortDay(h.date);
     const items = (h.items || []).filter((f) => f && Number.isFinite(f.aroma));
     const scores = items.length ? ` · aroma ${avg(items, 'aroma')} · kulit ${avg(items, 'skin')} · bentuk ${avg(items, 'shape')}` : '';

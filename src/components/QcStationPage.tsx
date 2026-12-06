@@ -16,6 +16,7 @@ import { Link } from './Link';
 import { inputCls } from './PageHeader';
 import { QcPhotos, SaveButton, type SaveState, ScoreSlider } from './QcBits';
 import { useFruits, useVarietyName } from './useFruits';
+import { compareTreeIds } from '../shared/treeOrder';
 
 /** How far back fruits wait for grading. */
 const DAYS = 14;
@@ -117,7 +118,8 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }
  */
 const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<string, any>; failed: Set<string | undefined> }> = ({ fruits, all, graded, failed }) => {
   const { t } = useT();
-  const newest = (a: FruitRow, b: FruitRow) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key, undefined, { numeric: true });
+  // Trees in order (A2, A10, B1); a tree's fruits newest first.
+  const newest = (a: FruitRow, b: FruitRow) => compareTreeIds(a.treeId, b.treeId) || b.date.localeCompare(a.date) || a.key.localeCompare(b.key, undefined, { numeric: true });
   const [[flash, flashKey]] = useState(() => {
     try {
       const v = [sessionStorage.getItem('cilowong.qc.saved'), sessionStorage.getItem('cilowong.qc.savedKey')];
@@ -204,9 +206,8 @@ const TreeGroups: React.FC<{ list: FruitRow[] }> = ({ list }) => {
   const day = (d: string) => (d === todayStr() ? t('fr.today') : d === addDays(todayStr(), -1) ? t('fr.yesterday') : formatShortDate(d));
   const groups = new Map<string, FruitRow[]>();
   for (const f of list) groups.set(String(f.treeId), [...(groups.get(String(f.treeId)) || []), f]);
-  const trees = [...groups.entries()].sort(
-    ([, a], [, b]) => Number(!!a[0].tg) - Number(!!b[0].tg) || b[0].date.localeCompare(a[0].date)
-  );
+  // Trees with no grade first, then the rest; each group in tree order (A2, A10, B1).
+  const trees = [...groups.entries()].sort(([x, a], [y, b]) => Number(!!a[0].tg) - Number(!!b[0].tg) || compareTreeIds(x, y));
   return (
     <div className="space-y-3">
       {trees.map(([tree, fruits]) => {
