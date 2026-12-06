@@ -179,10 +179,7 @@ const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<str
       {search && <p className="text-xs text-slate-500 -mt-1">{t('qcs.searchAll', { q: search })}</p>}
       {view === 'todo' ? (
         todo.length ? (
-          <>
-            <Section title={t('qcs.noGrade')} hint={t('qcs.noGrade.hint')} list={noGrade} tone="new" />
-            <Section title={t('qcs.more')} hint={t('qcs.more.hint')} list={more} />
-          </>
+          <TreeGroups list={[...noGrade, ...more]} />
         ) : (
           <p className="p-6 bg-white rounded-xl border border-slate-200 text-sm text-slate-500 text-center">{search ? t('qcf.none') : t('qcs.allDone')}</p>
         )
@@ -198,16 +195,53 @@ const FruitList: React.FC<{ fruits: FruitRow[]; all: FruitRow[]; graded: Map<str
   );
 };
 
-const Section: React.FC<{ title: string; hint: string; list: FruitRow[]; tone?: 'new'; empty?: string }> = ({ title, hint, list, tone, empty }) => {
-  if (!list.length && !empty) return null;
+/**
+ * Belum dinilai, by tree: one card per tree with its grade status in the header (no grade yet, highlighted; or its
+ * grade now, which the newest fruit's grading replaces) and its fruits not yet graded under it. Trees with no grade
+ * first, then the newest picks.
+ */
+const TreeGroups: React.FC<{ list: FruitRow[] }> = ({ list }) => {
+  const { t, locale } = useT();
+  const variety = useVarietyName();
+  const day = (d: string) => (d === todayStr() ? t('fr.today') : d === addDays(todayStr(), -1) ? t('fr.yesterday') : formatShortDate(d));
+  const groups = new Map<string, FruitRow[]>();
+  for (const f of list) groups.set(String(f.treeId), [...(groups.get(String(f.treeId)) || []), f]);
+  const trees = [...groups.entries()].sort(
+    ([, a], [, b]) => Number(!!a[0].tg) - Number(!!b[0].tg) || b[0].date.localeCompare(a[0].date)
+  );
   return (
-    <section>
-      <h2 className={`text-sm font-bold ${tone === 'new' ? 'text-emerald-800' : 'text-slate-800'}`}>
-        {title} <span className="font-normal text-slate-500">· {list.length}</span>
-      </h2>
-      <p className="text-xs text-slate-500 mb-2">{hint}</p>
-      {list.length ? <Cards list={list} /> : <p className="p-4 bg-white rounded-xl border border-slate-200 text-sm text-slate-500 text-center">{empty}</p>}
-    </section>
+    <div className="space-y-3">
+      {trees.map(([tree, fruits]) => {
+        const tg = fruits[0].tg;
+        return (
+          <section key={tree} className={`bg-white rounded-xl border overflow-hidden ${tg ? 'border-slate-200' : 'border-emerald-300'}`}>
+            <header className={`flex items-center gap-3 px-3.5 py-2.5 ${tg ? 'bg-slate-50' : 'bg-emerald-50'}`}>
+              <span className="font-mono text-lg font-bold text-slate-900">{tree}</span>
+              <span className="min-w-0 flex-1 text-sm font-semibold text-slate-700 truncate">{variety(fruits[0].variant) || '—'}</span>
+              {tg ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 whitespace-nowrap">
+                  {t('qcs.treeNow')} <GradeTag grade={tg.total.grade} />
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap">{t('qcs.treeNoGrade')}</span>
+              )}
+            </header>
+            <ul className="divide-y divide-slate-100">
+              {fruits.map((f) => (
+                <li key={f.key}>
+                  <Link to={qcUrl(f.key)} className="flex items-center gap-3 px-3.5 py-3 hover:bg-slate-50 active:bg-slate-100">
+                    <span className="min-w-0 flex-1 text-sm text-slate-700 tabular">
+                      <strong className="text-slate-900">{day(f.date)}</strong> · {f.code ? shortCode(f.code) : ''} · {Math.round(f.weightG).toLocaleString(locale)} g
+                    </span>
+                    <span className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">{t('gr.gradeBtn')}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
   );
 };
 
@@ -327,6 +361,11 @@ const GradeFruit: React.FC<{ f: FruitRow; existing?: import('../lib/grading').Tr
         <p className="text-sm text-slate-500 tabular">
           {formatShortDate(f.date)} · {f.code ? shortCode(f.code) : ''} · {Math.round(f.weightG).toLocaleString(locale)} g
         </p>
+        {!existing && f.tg && (
+          <p className="mt-2 px-2 py-1 rounded-lg bg-slate-50 text-xs text-slate-700">
+            {t('qcs.replaces.a')} <GradeTag grade={f.tg.total.grade} /> {t('qcs.replaces.b')}
+          </p>
+        )}
         {existing && (() => {
           const was = sampleTotal(existing);
           return (
