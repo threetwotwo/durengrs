@@ -50,9 +50,9 @@ test('grouped as Laporan PANEN and Laporan KESEHATAN, the worker thanked first; 
       '• 7 hari terakhir: 5 buah, 11 kg dari 2 pohon',
       '',
       '🩺 *Laporan KESEHATAN*',
+      '• 09:00 *A1* (Anda) ✅ 🟢 Buah sebesar telur, ada 40',
       '• 14:20 *B1* (Budi) 🟡 Bunga mulai mekar',
       '• 10:05 *B2* (••0000) 🔴 Kanker batang (getah merah)',
-      '• 09:00 *A1* (Anda) ✅ 🟢 Buah sebesar telur, ada 40',
       '• 7 hari terakhir: 3 laporan dari 3 pohon',
       '',
       'Kirim ID pohon untuk lapor. Kirim *RINGKASAN* untuk melihat ringkasan ini lagi.',
@@ -68,7 +68,7 @@ test('a quiet day is not empty: when the worker last reported, the latest report
   ];
   const text = buildSummary({ workers: [{ phone: B, name: 'Ujang' }], reports: [], harvests: [], recentReports, recentHarvests: [] }, day, U, NOW, 'Gary');
   assert.match(text, /Halo Gary! Belum ada laporan dari Anda hari ini \(terakhir 21 Okt 2026\)\./);
-  assert.match(text, /🩺 \*Laporan KESEHATAN\* \(terakhir\)\n• 23 Okt 09:51 \*C25\* \(Ujang\) 🔴 Pengobatan ulang masih ada bercak coklat\n• 21 Okt 18:35 \*A0\* \(Anda\) ✅ Daun muda keluar banyak di dahan atas\n• 7 hari terakhir: 2 laporan dari 2 pohon/);
+  assert.match(text, /🩺 \*Laporan KESEHATAN\* \(terakhir\)\n• 21 Okt 18:35 \*A0\* \(Anda\) ✅ Daun muda keluar banyak di dahan atas\n• 23 Okt 09:51 \*C25\* \(Ujang\) 🔴 Pengobatan ulang masih ada bercak coklat\n• 7 hari terakhir: 2 laporan dari 2 pohon/);
   assert.match(text, /🧺 \*Laporan PANEN\*\n• Belum ada panen dalam 14 hari terakhir/);
 });
 

@@ -10,6 +10,7 @@ import { diffDays, todayStr } from '../lib/treatments';
 import { Link } from './Link';
 import { recordUrl } from './LogParts';
 import { GradeDot, ScoreChip } from './HarvestBits';
+import { compareTreeIds } from '../shared/treeOrder';
 
 type HarvestEntry = Extract<LogEntry, { kind: 'harvest' }>;
 
@@ -33,7 +34,8 @@ export const HarvestTable: React.FC<{ entries: LogEntry[] }> = ({ entries }) => 
   const failed = useMemo(() => new Set(fruitFeedback.map((x) => x.fruitKey).filter(Boolean)), [fruitFeedback]);
   const here = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') || '/harvest' : '/harvest';
   const rows = useMemo(
-    () => (entries.filter((e) => e.kind === 'harvest') as HarvestEntry[]).sort((a, b) => b.rec.date.localeCompare(a.rec.date) || b.at - a.at),
+    () => // Newest day first; within a day, trees in order (A2, A10, B1).
+      (entries.filter((e) => e.kind === 'harvest') as HarvestEntry[]).sort((a, b) => b.rec.date.localeCompare(a.rec.date) || compareTreeIds(a.rec.treeId, b.rec.treeId) || b.at - a.at),
     [entries]
   );
   // Each day's fruit and grams, in all and per variety (MK 3 · 4.300 g).

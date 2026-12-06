@@ -58,6 +58,7 @@ __export(index_exports, {
   WEEK: () => WEEK,
   byTime: () => byTime,
   checkLabelRules: () => checkLabelRules,
+  compareTreeIds: () => compareTreeIds,
   dayTotal: () => dayTotal,
   doseSuggestion: () => doseSuggestion,
   fruitOutcomes: () => fruitOutcomes,
@@ -910,6 +911,9 @@ function treeKpi(treeId, harvests, isGraded, feedback) {
   const rate = picked ? fails.length / picked : void 0;
   return { since, picked, graded, failed: fails.length, rate, recheck: fails.length >= 2 && (rate ?? 1) >= 0.2, last: fails[0] };
 }
+
+// src/shared/treeOrder.ts
+var compareTreeIds = (a, b) => String(a || "").localeCompare(String(b || ""), void 0, { numeric: true, sensitivity: "base" });
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ACTIONS,
@@ -950,6 +954,7 @@ function treeKpi(treeId, harvests, isGraded, feedback) {
   WEEK,
   byTime,
   checkLabelRules,
+  compareTreeIds,
   dayTotal,
   doseSuggestion,
   fruitOutcomes,
