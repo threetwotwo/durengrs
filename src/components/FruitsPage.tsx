@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, Download, Loader2, Pencil, Search, Trash2 } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { fruitUrl, fruitsUrl, goBack, kupasUrl, navigate, reportUrl, treeUrl, useQueryParams } from '../lib/router';
+import { fruitUrl, fruitsUrl, goBack, kupasUrl, navigate, qcUrl, reportUrl, treeUrl, useQueryParams } from '../lib/router';
 import {
   FRUIT_SORTS,
   type FruitRow,
@@ -539,7 +539,7 @@ const SCORES = [
 /** One fruit (#/harvest/fruits/<code>): where and when it was picked, its weight and scores (editable), the report. */
 export const FruitPage: React.FC<{ fruitKey: string }> = ({ fruitKey }) => {
   const { t, locale } = useT();
-  const { workerLabel, allTrees, fruitFeedback } = useFarm();
+  const { workerLabel, allTrees, fruitFeedback, treeGrades } = useFarm();
   const all = useFruits();
   const name = useVarietyName();
   const f = all.find((r) => r.key === fruitKey);
@@ -689,6 +689,20 @@ export const FruitPage: React.FC<{ fruitKey: string }> = ({ fruitKey }) => {
         <header className="p-4 sm:p-5 space-y-0.5 border-b border-slate-100">
           <h1 className="text-xl font-bold text-slate-900 font-mono break-all">{f.code || `${f.treeId || ''} #${f.index + 1}`}</h1>
           <p className="text-sm text-slate-600">{t('fr.of', { i: f.index + 1, n: siblings.length })}</p>
+          {/* This fruit's grade, and grading it (again) on the shop QC page, which comes back here. */}
+          {(() => {
+            const g = treeGrades.find((x) => x.id === `${f.harvest.id}-${f.index}`);
+            const st = g ? sampleTotal(g) : undefined;
+            const graded = st && st.grade !== 'ungraded';
+            return (
+              <div className="mt-2 flex items-center gap-2 flex-wrap">
+                {graded ? <GradeTag grade={st!.grade} pct={st!.complete ? st!.pct : undefined} size="lg" /> : <span className="text-sm text-slate-500">{t('gr.notGraded')}</span>}
+                <Link to={qcUrl(f.key, fruitUrl(f.key))} className={graded ? btnSecondary : btnPrimary}>
+                  {graded ? t('gr.regradeBtn') : t('gr.gradeBtn')}
+                </Link>
+              </div>
+            );
+          })()}
           {fruitFeedback
             .filter((x) => x.fruitKey === `${f.harvest.id}/${f.index}`)
             .map((x) => (
