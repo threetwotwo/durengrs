@@ -107,6 +107,16 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Fruits that failed in the store (shop QC page, Buah gagal; src/shared/harvestWindow.ts)
+    match /fruitFeedback/{id} {
+      allow read, write: if true;
+    }
+
+    // Market vendors marked fixed-price (Harga pasar, the pin; src/shared/priceFlags.ts)
+    match /marketVendors/{id} {
+      allow read, write: if true;
+    }
+
     // Connection test document
     match /test/{docId} {
       allow read, write: if true;
