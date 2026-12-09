@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronRight, Search, Trash2 } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { navigate, qcFailUrl } from '../lib/router';
+import { navigate, qcFailReportUrl, qcFailUrl } from '../lib/router';
 import { removeFruitFeedback, saveFruitFeedback } from '../lib/fieldData';
 import type { FruitRow } from '../lib/fruits';
 import { addDays, formatShortDate, todayStr } from '../lib/treatments';
@@ -126,7 +126,8 @@ export const FailList: React.FC<{ fruits: FruitRow[] }> = ({ fruits }) => {
           </h2>
           <ul className="mt-2 bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
             {reported.map((x) => (
-              <li key={x.id} className="flex items-start gap-3 px-3.5 py-3">
+              <li key={x.id} className="flex items-start gap-3 px-3.5 py-3 hover:bg-slate-50">
+                <Link to={qcFailReportUrl(x.id)} className="flex items-start gap-3 min-w-0 flex-1">
                 {x.photos?.[0] ? <img src={x.photos[0].thumb || x.photos[0].url} alt="" className="w-11 h-11 rounded-md object-cover border border-slate-200 shrink-0" /> : <span className="w-11 h-11 shrink-0" />}
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm">
@@ -140,6 +141,8 @@ export const FailList: React.FC<{ fruits: FruitRow[] }> = ({ fruits }) => {
                   </span>
                   {x.note && <span className="block mt-1 text-xs text-slate-600">{x.note}</span>}
                 </span>
+                <ChevronRight className="w-4 h-4 mt-1 text-slate-400 shrink-0" aria-hidden />
+                </Link>
                 <button type="button" onClick={() => remove(x)} aria-label={t('qcf.remove', { tree: x.treeId })} className="p-2 -m-1 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50">
                   <Trash2 className="w-4 h-4" />
                 </button>

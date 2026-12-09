@@ -12,3 +12,15 @@ test('grading board and prices have their own tabs; their old Harvest addresses 
   assert.equal(parseHash('#/grades').board, true);
   assert.equal(parseHash('#/harvest/kupas').kupas, true);
 });
+
+test('failed fruit: the season list, one report, and the shop report page', async () => {
+  const { parseHash, failedUrl, failUrl, qcFailReportUrl } = await import('../src/lib/router');
+  const list = parseHash(`#${failedUrl({ reason: 'pucat', block: null })}`);
+  assert.deepEqual([list.tab, list.failed, list.failId, list.params.get('reason'), list.known], ['harvest', true, null, 'pucat', true]);
+  const one = parseHash(`#${failUrl('abc')}`);
+  assert.deepEqual([one.tab, one.failId, one.known], ['harvest', 'abc', true]);
+  const shop = parseHash(`#${qcFailReportUrl('abc')}`);
+  assert.deepEqual([shop.tab, shop.qcFail, shop.failId, shop.fruitCode], ['qc', true, 'abc', null]);
+  assert.equal(parseHash('#/qc/gagal/A7-20261125-01').fruitCode, 'A7-20261125-01', 'the report form still opens by fruit');
+  assert.notEqual(one.pageKey, list.pageKey);
+});

@@ -1,8 +1,8 @@
 import React from 'react';
-import { BookOpen, CalendarCheck, ChevronRight, Package2, Sprout, Users } from 'lucide-react';
+import { BookOpen, CalendarCheck, ChevronRight, Package2, Sprout, Users, XCircle } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { kupasUrl } from '../lib/router';
+import { failedUrl, kupasUrl } from '../lib/router';
 import { Link } from './Link';
 import { PageHeader } from './PageHeader';
 
@@ -16,6 +16,7 @@ export const MorePage: React.FC = () => {
     { to: '/schedule', icon: CalendarCheck, title: t('nav.schedule'), desc: t('more.schedule'), badge: overdue ? { text: t('nav.badge.overdue', { n: overdue }), cls: 'bg-rose-500 text-white' } : soon ? { text: t('nav.badge.due', { n: soon }), cls: 'bg-amber-400 text-slate-900' } : undefined },
     { to: '/variants', icon: Sprout, title: t('nav.variants'), desc: t('more.variants') },
     { to: '/workers', icon: Users, title: t('nav.workers'), desc: t('more.workers') },
+    { to: failedUrl(), icon: XCircle, title: t('fg.title'), desc: t('more.failed') },
     { to: kupasUrl(), icon: Package2, title: t('ku.title'), desc: t('more.kupas') },
     { to: '/guide', icon: BookOpen, title: t('nav.guide'), desc: t('more.guide') },
   ];
