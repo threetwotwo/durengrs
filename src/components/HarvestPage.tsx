@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, MessageCircle, Plus, Tally5 } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { countUrl, fruitsUrl, useQueryParams } from '../lib/router';
+import { countUrl, failedUrl, fruitsUrl, useQueryParams } from '../lib/router';
 import { cropFunnel, fruitOnTree } from '../lib/crop';
 import { buildFieldLog } from '../lib/fieldLog';
 import { diffDays, todayStr } from '../lib/treatments';
@@ -12,6 +12,7 @@ import { HarvestSheet } from './FieldRecords';
 import { Link } from './Link';
 import { HarvestTable } from './HarvestTable';
 import { useCrops } from './useCrops';
+import { SeasonSummarySection } from './SeasonSummary';
 
 const PAGE = 12;
 
@@ -26,7 +27,7 @@ const PAGE = 12;
  */
 export const HarvestPage: React.FC = () => {
   const { t, locale } = useT();
-  const { blocks, harvests, archivedHarvestTrees } = useFarm();
+  const { blocks, harvests, archivedHarvestTrees, fruitFeedback } = useFarm();
   const { crops, seasons } = useCrops();
   const [params, setParams] = useQueryParams();
   const block = params.get('block') || 'all';
@@ -65,6 +66,14 @@ export const HarvestPage: React.FC = () => {
               className="min-h-10 px-3.5 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800 hover:bg-slate-50 inline-flex items-center gap-1.5"
             >
               {t('fr.open')}
+            </Link>
+          )}
+          {fruitFeedback.length > 0 && (
+            <Link
+              to={failedUrl({ block: block === 'all' ? null : block })}
+              className="min-h-10 px-3.5 rounded-lg border border-rose-200 bg-white text-sm font-semibold text-rose-800 hover:bg-rose-50 inline-flex items-center gap-1.5"
+            >
+              {t('fg.title')}
             </Link>
           )}
           <button
@@ -129,6 +138,8 @@ export const HarvestPage: React.FC = () => {
           </Link>
         </div>
       </section>
+
+      <SeasonSummarySection block={block === 'all' ? undefined : block} />
 
       {/* The records */}
       <section className="space-y-2.5" aria-labelledby="hv-rec">

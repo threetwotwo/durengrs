@@ -29,6 +29,8 @@ const ProblemsPage = lazy(() => import('./components/Problems').then((m) => ({ d
 const ProblemPage = lazy(() => import('./components/ProblemPage').then((m) => ({ default: m.ProblemPage })));
 const CountPage = lazy(() => import('./components/CountPage').then((m) => ({ default: m.CountPage })));
 const MorePage = lazy(() => import('./components/MorePage').then((m) => ({ default: m.MorePage })));
+const FailedPage = lazy(() => import('./components/FailedPage').then((m) => ({ default: m.FailedPage })));
+const FailDetail = lazy(() => import('./components/FailedPage').then((m) => ({ default: m.FailDetail })));
 const QcStationPage = lazy(() => import('./components/QcStationPage').then((m) => ({ default: m.QcStationPage })));
 const WorkersPage = lazy(() => import('./components/WorkersPage').then((m) => ({ default: m.WorkersPage })));
 
@@ -46,7 +48,7 @@ const AppContent: React.FC = () => {
   // New page: scroll to top, update the tab title, move keyboard/screen-reader focus to the content.
   useEffect(() => {
     window.scrollTo(0, 0);
-    document.title = `${route.treeId ? t('app.title.tree', { id: route.treeId }) : route.reportId ? t('app.title.report') : route.pageKey === 'count' ? t('count.title') : route.fruitCode ? route.fruitCode : route.prices ? t('mp.title') : route.fruits ? t('fr.title') : t(TAB_TITLES[route.tab])} · Cilowong`;
+    document.title = `${route.treeId ? t('app.title.tree', { id: route.treeId }) : route.reportId ? t('app.title.report') : route.pageKey === 'count' ? t('count.title') : route.fruitCode ? route.fruitCode : route.failed || (route.failId && route.tab === 'harvest') ? t('fg.title') : route.prices ? t('mp.title') : route.fruits ? t('fr.title') : t(TAB_TITLES[route.tab])} · Cilowong`;
     mainRef.current?.focus({ preventScroll: true });
   }, [route.pageKey, lang]);
 
@@ -63,7 +65,7 @@ const AppContent: React.FC = () => {
         ) : (
           <ErrorBoundary key={lang} resetKey={route.pageKey}>
             <Suspense fallback={<div className="m-4 h-64 rounded-xl bg-white border border-slate-200 animate-pulse" />}>
-              <QcStationPage fruitKey={route.fruitCode} fail={route.qcFail} />
+              <QcStationPage fruitKey={route.fruitCode} fail={route.qcFail} failId={route.failId} />
             </Suspense>
           </ErrorBoundary>
         )}
@@ -113,7 +115,7 @@ const AppContent: React.FC = () => {
               {route.tab === 'prices' && <PricesPage />}
               {route.tab === 'more' && <MorePage />}
               {route.tab === 'access' && <WorkersPage tab="access" />}
-              {route.tab === 'harvest' && (route.kupas ? <KupasPage /> : route.fruitCode ? <FruitPage key={route.fruitCode} fruitKey={route.fruitCode} /> : route.fruits ? <FruitsPage /> : <HarvestPage />)}
+              {route.tab === 'harvest' && (route.failId ? <FailDetail key={route.failId} id={route.failId} /> : route.failed ? <FailedPage /> : route.kupas ? <KupasPage /> : route.fruitCode ? <FruitPage key={route.fruitCode} fruitKey={route.fruitCode} /> : route.fruits ? <FruitsPage /> : <HarvestPage />)}
               {route.tab === 'schedule' && <SchedulePage />}
               {route.tab === 'trees' &&
                 (route.pageKey === 'count' ? (

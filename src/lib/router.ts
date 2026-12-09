@@ -53,6 +53,9 @@ export interface Route {
   board: boolean;
   /** #/qc/gagal: the shop's failed fruits (fruitCode: the fruit being reported, or tree:A7 for a tree's unknown fruit). */
   qcFail: boolean;
+  /** #/harvest/gagal: this season's store rejects; failId: one report (#/harvest/gagal/<id>, #/qc/gagal/r/<id>). */
+  failed: boolean;
+  failId: string | null;
   params: URLSearchParams;
   /** Path without query, e.g. "/trees/A12". */
   path: string;
@@ -86,6 +89,8 @@ export function parseHash(hash: string): Route {
   let kupas = false;
   let board = false;
   let qcFail = false;
+  let failed = false;
+  let failId: string | null = null;
   let known = true;
 
   if (segs.length === 0) {
@@ -106,13 +111,19 @@ export function parseHash(hash: string): Route {
     else if (tab === 'guide' && segs.length === 2) topicId = decodeURIComponent(segs[1]);
     else if (tab === 'reports' && segs.length === 2) reportId = decodeURIComponent(segs[1]);
     else if (tab === 'problems' && segs.length === 2) caseId = decodeURIComponent(segs[1]);
-    else if (tab === 'qc' && segs[1] === 'gagal' && segs.length <= 3) {
+    else if (tab === 'qc' && segs[1] === 'gagal' && segs[2] === 'r' && segs.length === 4) {
+      qcFail = true;
+      failId = decodeURIComponent(segs[3]);
+    } else if (tab === 'qc' && segs[1] === 'gagal' && segs.length <= 3) {
       qcFail = true;
       fruitCode = segs[2] ? decodeURIComponent(segs[2]) : null;
     } else if (tab === 'qc' && segs.length === 2) fruitCode = decodeURIComponent(segs[1]);
     else if (tab === 'harvest' && segs[1] === 'fruits' && segs.length <= 3) {
       fruits = true;
       fruitCode = segs[2] ? decodeURIComponent(segs[2]) : null;
+    } else if (tab === 'harvest' && segs[1] === 'gagal' && segs.length <= 3) {
+      failed = true;
+      failId = segs[2] ? decodeURIComponent(segs[2]) : null;
     } else if (tab === 'harvest' && segs[1] === 'kupas' && segs.length === 2) kupas = true;
     else if (segs.length > 1) known = false;
     if (tab === 'prices') prices = segs.length === 1;
@@ -120,8 +131,8 @@ export function parseHash(hash: string): Route {
   } else {
     known = false;
   }
-  const pageKey = segs[0] === 'count' ? 'count' : prices ? 'prices' : kupas ? 'kupas' : board ? 'board' : fruits ? `fruits:${fruitCode ?? ''}` : `${tab}:${qcFail ? 'gagal:' : ''}${treeId ?? topicId ?? reportId ?? caseId ?? fruitCode ?? ''}`;
-  return { tab, treeId, topicId, reportId, caseId, fruits, fruitCode, prices, kupas, board, qcFail, params, path, pageKey, known };
+  const pageKey = segs[0] === 'count' ? 'count' : prices ? 'prices' : kupas ? 'kupas' : board ? 'board' : failed || failId ? `gagal:${failId ?? ''}` : fruits ? `fruits:${fruitCode ?? ''}` : `${tab}:${qcFail ? 'gagal:' : ''}${treeId ?? topicId ?? reportId ?? caseId ?? fruitCode ?? ''}`;
+  return { tab, treeId, topicId, reportId, caseId, fruits, fruitCode, prices, kupas, board, qcFail, failed, failId, params, path, pageKey, known };
 }
 
 // ---- store ----
@@ -260,6 +271,12 @@ export const boardUrl = () => '/grades';
 /** The shop's grading page, or one fruit on it; `from`: where to go back to after saving (the Panen page, a fruit). */
 export const qcUrl = (key?: string, from?: string) => (key ? `/qc/${encodeURIComponent(key)}${from ? `?from=${encodeURIComponent(from)}` : ''}` : '/qc');
 /** The shop's failed fruits, or the form for one fruit (tree:A7 for a tree's fruit not known). */
+export const failedUrl = (filters: Record<string, string | null | undefined> = {}) => {
+  const qs = new URLSearchParams(Object.entries(filters).filter((e): e is [string, string] => !!e[1])).toString();
+  return `/harvest/gagal${qs ? `?${qs}` : ''}`;
+};
+export const failUrl = (id: string) => `/harvest/gagal/${encodeURIComponent(id)}`;
+export const qcFailReportUrl = (id: string) => `/qc/gagal/r/${encodeURIComponent(id)}`;
 export const qcFailUrl = (key?: string) => (key ? `/qc/gagal/${encodeURIComponent(key)}` : '/qc/gagal');
 /** The Count page, optionally on one block. */
 export const countUrl = (block?: string) => (block ? `/count?block=${encodeURIComponent(block)}` : '/count');

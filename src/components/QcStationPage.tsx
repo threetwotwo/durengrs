@@ -5,6 +5,7 @@ import { useT } from '../i18n';
 import { navigate, qcFailUrl, qcUrl, useRoute } from '../lib/router';
 import type { Ripeness } from '../shared/harvestWindow';
 import { FailForm, FailList } from './QcFailed';
+import { FailDetail } from './FailedPage';
 import { saveTreeGrade } from '../lib/fieldData';
 import { CRITERIA, MGMT, type QcKey, currentScores, sampleTotal } from '../lib/grading';
 import type { FruitRow } from '../lib/fruits';
@@ -39,7 +40,8 @@ const KEBUN = CRITERIA.filter((c) => c.from);
  * team's three come from Laporan PANEN) and its ripeness, save; the fruit's grading grades its tree
  * (lib/grading.ts). Buah gagal (#/qc/gagal): a fruit that turned out a reject in the store (QcFailed.tsx).
  */
-export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }> = ({ fruitKey, fail }) => {
+export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean; failId?: string | null }> = ({ fruitKey, fail, failId }) => {
+  const sub = fruitKey || failId;
   const { t } = useT();
   // Came from the Panen page or a fruit's page (admins): back there after saving, else to the list.
   const cameFrom = useRoute().params.get('from');
@@ -62,16 +64,16 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }
     <div className="max-w-2xl mx-auto pb-10">
       <header className="sticky top-0 z-20 bg-slate-900 text-white">
         <div className="flex items-center gap-2 h-14 px-4">
-          {fruitKey ? (
+          {sub ? (
             <Link to={back} replace className="-ml-2 p-2 rounded-lg hover:bg-slate-800" aria-label={t('qcs.back')}>
               <ArrowLeft className="w-5 h-5" />
             </Link>
           ) : null}
-          <h1 className="font-bold text-base mr-auto">{fruitKey ? (fail ? t('qcs.tab.fail') : t('qcs.tab.grade')) : t('qcs.title')}</h1>
+          <h1 className="font-bold text-base mr-auto">{sub ? (fail ? t('qcs.tab.fail') : t('qcs.tab.grade')) : t('qcs.title')}</h1>
           <LanguageToggle />
           <SignOutButton className="-mr-2 p-2 rounded-lg hover:bg-slate-800" />
         </div>
-        {!fruitKey && (
+        {!sub && (
           <nav aria-label={t('qcs.title')} className="flex px-2">
             {tabs.map(([isFail, to, label]) => {
               const on = !!fail === isFail;
@@ -91,7 +93,9 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean }
         )}
       </header>
       {fail ? (
-        fruitKey ? (
+        failId ? (
+          <FailDetail key={failId} id={failId} shop />
+        ) : fruitKey ? (
           f || fruitKey.startsWith('tree:') ? (
             <FailForm key={fruitKey} fruit={f} treeId={f ? String(f.treeId) : fruitKey.slice(5)} />
           ) : (

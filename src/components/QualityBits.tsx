@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
 import { MGMT, type TreeGrade, currentScores, newestFirst, sampleTotal } from '../lib/grading';
-import { fruitUrl } from '../lib/router';
+import { failUrl, fruitUrl, qcFailReportUrl, useRoute } from '../lib/router';
 import { GradeTag } from './HarvestBits';
 import { Link } from './Link';
 import { formatShortDate } from '../lib/treatments';
@@ -31,6 +31,12 @@ export function useHarvestWindows(): WindowStats[] {
     const withTree = harvests.filter((h): h is typeof h & { treeId: string } => !!h.treeId);
     return windowStats(fruitOutcomes(withTree, (id) => variety.get(id), (s) => grades.get(s), fruitFeedback));
   }, [harvests, treeGrades, fruitFeedback, allTrees]);
+}
+
+/** A failed-fruit report's page: in the shop's QC page, or the app's. */
+export function useFailLink() {
+  const inQc = useRoute().tab === 'qc';
+  return (id: string) => (inQc ? qcFailReportUrl(id) : failUrl(id));
 }
 
 const pct = (r?: number) => (r === undefined ? '—' : `${Math.round(r * 100)}%`);
@@ -182,14 +188,14 @@ const PhotoViewer: React.FC<{ photos: Photo[]; at: number; onClose: () => void }
   );
 };
 
-const Thumbs: React.FC<{ photos?: Photo[] }> = ({ photos }) => {
+export const Thumbs: React.FC<{ photos?: Photo[]; size?: 'sm' | 'lg' }> = ({ photos, size = 'sm' }) => {
   const [open, setOpen] = useState<number | null>(null);
   if (!photos?.length) return null;
   return (
-    <div className="flex gap-1.5 overflow-x-auto pt-2">
+    <div className={size === 'lg' ? 'grid grid-cols-2 sm:grid-cols-4 gap-2' : 'flex gap-1.5 overflow-x-auto pt-2'}>
       {photos.map((p, i) => (
         <button key={p.url} type="button" onClick={() => setOpen(i)} className="shrink-0 rounded-lg overflow-hidden border border-slate-200 hover:ring-2 hover:ring-emerald-500">
-          <img src={p.thumb || p.medium || p.url} alt="" loading="lazy" className="w-20 h-20 object-cover" />
+          <img src={size === 'lg' ? p.medium || p.url : p.thumb || p.medium || p.url} alt="" loading="lazy" className={size === 'lg' ? 'w-full aspect-square object-cover' : 'w-20 h-20 object-cover'} />
         </button>
       ))}
       {open !== null && <PhotoViewer photos={photos} at={open} onClose={() => setOpen(null)} />}
@@ -211,6 +217,7 @@ export const QcHistory: React.FC<{ treeId: string; current?: string; limit?: num
   const { t, locale } = useT();
   const { treeGrades, fruitFeedback } = useFarm();
   const [all, setAll] = useState(false);
+  const failLink = useFailLink();
   const entries = useMemo<Entry[]>(() => {
     const grades: Entry[] = treeGrades.filter((g) => g.treeId === treeId).sort(newestFirst).map((g) => ({ kind: 'grade', at: gradedOn(g), g }));
     const fails: Entry[] = fruitFeedback.filter((f) => f.treeId === treeId).map((f) => ({ kind: 'fail', at: f.openedDate, f }));
@@ -244,6 +251,7 @@ export const QcHistory: React.FC<{ treeId: string; current?: string; limit?: num
                   <span className="text-slate-500 tabular">{t('qch.opened', { d: formatShortDate(f.openedDate) })}{f.pickDate ? ` · ${t('qch.picked', { d: formatShortDate(f.pickDate) })}` : ''}</span>
                   {fruitLink(f.fruitCode)}
                   {f.weightG ? <span className="text-slate-500 tabular">{f.weightG.toLocaleString(locale)} g</span> : null}
+                  <Link to={failLink(f.id)} className="ml-auto text-xs font-semibold text-emerald-800 hover:underline">{t('fd.open')}</Link>
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {f.reasons.map((r) => (
