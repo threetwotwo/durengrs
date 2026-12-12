@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-12",
+  "source": "Lapor kebun 12 Des 2026",
+  "thin": ["B5", "B51"],
+  "replant": { "trees": ["B32", "B33"], "variant": "BT" }
+}
