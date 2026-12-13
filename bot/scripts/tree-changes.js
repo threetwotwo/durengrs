@@ -19,7 +19,7 @@ for (const line of fs.readFileSync(path.join(root, 'env.yaml'), 'utf8').split('\
 process.env.GOOGLE_SERVICE_ACCOUNT_KEY_FILE = path.join(root, 'service-account.json');
 const { db, admin } = require('../lib/firestore');
 
-const day = (ts) => (ts && ts.toDate ? ts.toDate().toISOString().slice(0, 10) : ts || '-');
+const day = (ts) => (ts && ts.toDate ? new Date(ts.toDate().getTime() + 7 * 3600e3).toISOString().slice(0, 10) : ts || '-'); // farm day (UTC+7)
 
 async function look(id) {
   const snap = await db.collection('trees').doc(id).get();
