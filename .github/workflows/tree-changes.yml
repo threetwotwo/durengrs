@@ -39,3 +39,4 @@ jobs:
           node scripts/tree-changes.js $WHAT; code=$?
           rm -f env.yaml service-account.json
           exit $code
+

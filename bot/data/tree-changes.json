@@ -1,6 +1,12 @@
 {
   "date": "2026-12-12",
-  "source": "Lapor kebun 12 Des 2026",
+  "source": "Lapor kebun 12 Des 2026 (Gary)",
   "thin": ["B5", "B51"],
-  "replant": { "trees": ["B32", "B33"], "variant": "BT" }
+  "replant": {
+    "trees": ["B32", "B33"],
+    "variant": "OC",
+    "planted": "2026-11-01",
+    "keepHistory": true,
+    "note": "Tambal sulam: bibit OC dari Syahril, Nov 2026"
+  }
 }
