@@ -1,9 +1,9 @@
 {
   "date": "2026-12-12",
-  "source": "Lapor kebun 12 Des 2026 (Gary)",
+  "source": "Lapor kebun 12 Des 2026, dikoreksi 13 Des (Faisal, William): B30 B31, bukan B32 B33",
   "thin": ["B5", "B51"],
   "replant": {
-    "trees": ["B32", "B33"],
+    "trees": ["B30", "B31"],
     "variant": "OC",
     "planted": "2026-11-01",
     "keepHistory": true,
