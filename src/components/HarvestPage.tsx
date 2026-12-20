@@ -31,6 +31,8 @@ export const HarvestPage: React.FC = () => {
   const { crops, seasons } = useCrops();
   const [params, setParams] = useQueryParams();
   const block = params.get('block') || 'all';
+  // The records' variety filter (?variety=OC): the table and its day totals follow it.
+  const variety = params.get('variety');
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
@@ -50,6 +52,13 @@ export const HarvestPage: React.FC = () => {
     });
     return buildFieldLog({ harvests: thisSeason });
   }, [blockHarvests, seasons, today]);
+  const varieties = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of records) if (e.kind === 'harvest' && e.rec.variant) m.set(e.rec.variant, (m.get(e.rec.variant) || 0) + (e.rec.items?.length || e.rec.fruits || 0));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [records]);
+  const shownRecords = useMemo(() => (variety ? records.filter((e) => e.kind === 'harvest' && e.rec.variant === variety) : records), [records, variety]);
+  const setVariety = (v: string | null) => setParams({ variety: v });
   const fmt = (n: number) => Math.round(n).toLocaleString(locale);
   const kg = season.harvested.weightKg;
 
@@ -145,19 +154,38 @@ export const HarvestPage: React.FC = () => {
       <section className="space-y-2.5" aria-labelledby="hv-rec">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="hv-rec" className="text-sm font-bold text-slate-900">
-            {t('hv2.records')} <span className="font-medium text-slate-500 tabular">{records.length}</span>
+            {t('hv2.records')} <span className="font-medium text-slate-500 tabular">{shownRecords.length}</span>
           </h2>
           <p className="text-xs text-slate-500 inline-flex items-center gap-1.5">
             <MessageCircle className="w-3.5 h-3.5 text-emerald-600" aria-hidden />
             {t('hv2.how')}
           </p>
         </div>
-        {records.length === 0 ? (
+        {varieties.length > 1 && (
+          <div role="group" aria-label={t('fr.col.variant')} className="flex gap-1.5 overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap [scrollbar-width:none]">
+            {[null, ...varieties.map(([v]) => v)].map((v) => {
+              const on = (variety || null) === v;
+              return (
+                <button
+                  key={v || 'all'}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setVariety(v)}
+                  className={`shrink-0 min-h-9 px-3 rounded-full border text-sm font-semibold ${on ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'}`}
+                >
+                  {v || t('fr.varietyAllShort')}
+                  {v && <span className="ml-1 opacity-60 tabular">{varieties.find((x) => x[0] === v)?.[1]}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {shownRecords.length === 0 ? (
           <p className="p-6 text-center bg-white rounded-xl border border-slate-200 text-sm text-slate-600">{t('hv2.none')}</p>
         ) : (
           <>
-            <HarvestTable entries={records.slice(0, shown)} />
-            {records.length > shown && (
+            <HarvestTable entries={shownRecords.slice(0, shown)} dayEntries={shownRecords} variety={variety} onVariety={setVariety} />
+            {shownRecords.length > shown && (
               <button
                 type="button"
                 onClick={() => setShown((n) => n + PAGE)}

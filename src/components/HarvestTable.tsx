@@ -26,7 +26,14 @@ const grams = (h: HarvestEntry['rec']) => {
  * scores, who sent it. A row
  * opens the report. On a phone the variety and sender columns are left out and the tree stays in view.
  */
-export const HarvestTable: React.FC<{ entries: LogEntry[] }> = ({ entries }) => {
+export const HarvestTable: React.FC<{
+  entries: LogEntry[];
+  /** All the records the day totals count (the shown ones may be the first page only). Default: entries. */
+  dayEntries?: LogEntry[];
+  /** The variety the records are filtered to; a day's variety chip toggles it. */
+  variety?: string | null;
+  onVariety?: (v: string | null) => void;
+}> = ({ entries, dayEntries, variety, onVariety }) => {
   const { t, locale } = useT();
   const { workerLabel, treeGrades, fruitFeedback } = useFarm();
   // Each fruit's grading (treeGrades/{harvest id}-{place}) and the fruits failed in the store.
@@ -38,23 +45,32 @@ export const HarvestTable: React.FC<{ entries: LogEntry[] }> = ({ entries }) => 
       (entries.filter((e) => e.kind === 'harvest') as HarvestEntry[]).sort((a, b) => b.rec.date.localeCompare(a.rec.date) || compareTreeIds(a.rec.treeId, b.rec.treeId) || b.at - a.at),
     [entries]
   );
-  // Each day's fruit and grams, in all and per variety (MK 3 · 4.300 g).
+  // Each day's fruit, grams and store rejects, in all and per variety (OC 11 · 19.010 g · 5 gagal 45%), over every
+  // record that matches the page's filters, so the numbers follow the block and variety filters.
   const days = useMemo(() => {
-    const m = new Map<string, { n: number; g: number; byVariety: Map<string, { n: number; g: number }> }>();
-    for (const e of rows) {
-      const d = m.get(e.rec.date) || { n: 0, g: 0, byVariety: new Map() };
-      const g = grams(e.rec);
-      d.n += e.rec.fruits || 0;
+    type Sum = { n: number; g: number; failed: number };
+    const m = new Map<string, Sum & { byVariety: Map<string, Sum> }>();
+    for (const e of (dayEntries || entries) as LogEntry[]) {
+      if (e.kind !== 'harvest') continue;
+      const h = (e as HarvestEntry).rec;
+      const d = m.get(h.date) || { n: 0, g: 0, failed: 0, byVariety: new Map() };
+      const g = grams(h);
+      const n = h.items?.length || h.fruits || 0;
+      const bad = h.items?.length ? h.items.filter((_, i) => failed.has(`${h.id}/${i}`)).length : 0;
+      const key = h.variant || '—';
+      const v = d.byVariety.get(key) || { n: 0, g: 0, failed: 0 };
+      d.n += n;
       d.g += g;
-      const key = e.rec.variant || '—';
-      const v = d.byVariety.get(key) || { n: 0, g: 0 };
-      v.n += e.rec.fruits || 0;
+      d.failed += bad;
+      v.n += n;
       v.g += g;
+      v.failed += bad;
       d.byVariety.set(key, v);
-      m.set(e.rec.date, d);
+      m.set(h.date, d);
     }
     return m;
-  }, [rows]);
+  }, [dayEntries, entries, failed]);
+  const rate = (x: { n: number; failed: number }) => (x.n ? Math.round((x.failed / x.n) * 100) : 0);
   const today = todayStr();
   const dayLabel = (d: string) => {
     const n = diffDays(today, d);
@@ -107,14 +123,47 @@ export const HarvestTable: React.FC<{ entries: LogEntry[] }> = ({ entries }) => 
                             <span className="text-base font-bold text-slate-900 tabular">
                               {num(d.g)} g <span className="text-xs font-semibold text-slate-600">· {t('fr.dayN', { n: num(d.n) })}</span>
                             </span>
+                            <span
+                              className={`text-xs font-bold tabular ${d.failed ? 'text-rose-700' : 'text-slate-500'}`}
+                              title={t('fr.dayFailed.hint')}
+                            >
+                              {t('fr.dayFailed', { n: num(d.failed), p: rate(d) })}
+                            </span>
                             {[...d.byVariety.entries()]
                               .sort((a, b) => b[1].g - a[1].g)
-                              .map(([v, x]) => (
-                                <span key={v} className="inline-flex items-baseline gap-1.5 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-xs tabular">
-                                  <strong className="text-emerald-900">{v}</strong>
-                                  <span className="text-slate-700">{num(x.n)} · {num(x.g)} g</span>
-                                </span>
-                              ))}
+                              .map(([v, x]) => {
+                                const on = variety === v;
+                                const body = (
+                                  <>
+                                    <strong className={on ? 'text-white' : 'text-emerald-900'}>{v}</strong>
+                                    <span className={on ? 'text-slate-200' : 'text-slate-700'}>
+                                      {num(x.n)} · {num(x.g)} g
+                                    </span>
+                                    {x.failed > 0 && (
+                                      <span className={`font-semibold ${on ? 'text-rose-200' : 'text-rose-700'}`}>
+                                        · {t('fr.dayFailed', { n: num(x.failed), p: rate(x) })}
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                                const cls = `inline-flex items-baseline gap-1.5 rounded-md border px-2 py-0.5 text-xs tabular ${on ? 'bg-slate-900 border-slate-900' : 'bg-white border-slate-200'}`;
+                                return onVariety && v !== '—' ? (
+                                  <button
+                                    key={v}
+                                    type="button"
+                                    aria-pressed={on}
+                                    title={on ? t('fr.varietyAll') : t('fr.varietyOnly', { v })}
+                                    onClick={() => onVariety(on ? null : v)}
+                                    className={`${cls} hover:border-slate-400 min-h-7`}
+                                  >
+                                    {body}
+                                  </button>
+                                ) : (
+                                  <span key={v} className={cls}>
+                                    {body}
+                                  </span>
+                                );
+                              })}
                           </>
                         )}
                       </span>
