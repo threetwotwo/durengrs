@@ -112,6 +112,11 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // The shop's fruit stock (Stok toko, TOKO messages; src/shared/storeStock.ts)
+    match /storeMoves/{id} {
+      allow read, write: if true;
+    }
+
     // Market vendors marked fixed-price (Harga pasar, the pin; src/shared/priceFlags.ts)
     match /marketVendors/{id} {
       allow read, write: if true;

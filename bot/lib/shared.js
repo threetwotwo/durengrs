@@ -51,6 +51,12 @@ __export(index_exports, {
   SEASON_GAP_DAYS: () => SEASON_GAP_DAYS,
   SEASON_TASK_OF: () => SEASON_TASK_OF,
   STOCK_UNITS: () => STOCK_UNITS,
+  STORE_CATS: () => STORE_CATS,
+  STORE_FLOWS: () => STORE_FLOWS,
+  STORE_ITEMS: () => STORE_ITEMS,
+  STORE_KINDS: () => STORE_KINDS,
+  STORE_LOCS: () => STORE_LOCS,
+  STORE_TARGET: () => STORE_TARGET,
   TREATMENT_PRODUCTS: () => TREATMENT_PRODUCTS,
   TREATMENT_WORDS: () => TREATMENT_WORDS,
   TREATS: () => TREATS,
@@ -78,6 +84,7 @@ __export(index_exports, {
   normalizeUnit: () => normalizeUnit,
   outsideWindow: () => outsideWindow,
   packFromName: () => packFromName,
+  parseStoreText: () => parseStoreText,
   priceFlags: () => priceFlags,
   regularPerKg: () => regularPerKg,
   seasonDay: () => seasonDay,
@@ -87,6 +94,9 @@ __export(index_exports, {
   stockBalances: () => stockBalances,
   stockLevel: () => stockLevel,
   stockQty: () => stockQty,
+  storeBalances: () => storeBalances,
+  storeBoard: () => storeBoard,
+  storeKey: () => storeKey,
   toItemUnit: () => toItemUnit,
   treatmentsInText: () => treatmentsInText,
   treeKpi: () => treeKpi,
@@ -617,13 +627,13 @@ function mergeLabelRules(stored) {
 }
 function checkLabelRules(r) {
   const out = [];
-  const order = (name, ...v) => {
+  const order2 = (name, ...v) => {
     for (let i = 1; i < v.length; i++) if (!(v[i] > v[i - 1])) return out.push({ key: "rules.err.order", vars: { name } });
   };
-  order("batang", r.batang.skipMax, r.batang.lowMax, r.batang.midMax);
-  order("tajuk", r.tajuk.lowMax, r.tajuk.midMax);
-  order("est", r.est.skipMax, r.est.lowMax, r.est.midMax);
-  order("fruitset", 0, r.fruitset.lowMax, r.fruitset.midMax);
+  order2("batang", r.batang.skipMax, r.batang.lowMax, r.batang.midMax);
+  order2("tajuk", r.tajuk.lowMax, r.tajuk.midMax);
+  order2("est", r.est.skipMax, r.est.lowMax, r.est.midMax);
+  order2("fruitset", 0, r.fruitset.lowMax, r.fruitset.midMax);
   const doses = [r.dose.fruiting.low, r.dose.fruiting.mid, r.dose.fruiting.high, r.dose.vegetative.high, r.dose.vegetative.other, r.dose.young];
   if (doses.some((x) => !Number.isFinite(x) || x < 0 || x > 100)) out.push({ key: "rules.err.dose" });
   if (!r.products.fruiting.trim() || !r.products.vegetative.trim() || !r.products.young.trim()) out.push({ key: "rules.err.product" });
@@ -914,6 +924,171 @@ function treeKpi(treeId, harvests, isGraded, feedback) {
 
 // src/shared/treeOrder.ts
 var compareTreeIds = (a, b) => String(a || "").localeCompare(String(b || ""), void 0, { numeric: true, sensitivity: "base" });
+
+// src/shared/storeStock.ts
+var STORE_LOCS = ["toko", "puri"];
+var STORE_CATS = ["fresh", "frozen", "dessert"];
+var STORE_ITEMS = {
+  fresh: ["MK", "BT", "BW", "MSM", "ST", "MTH", "PLG"],
+  frozen: ["MK", "BT", "BW", "MSM", "ST", "MTH", "PLG"],
+  dessert: ["Mochi", "Kopi", "Mini", "Choco", "Regal"]
+};
+var STORE_KINDS = ["masuk", "kendor", "laku", "promo", "produksi", "reject", "pindah", "opname"];
+var STORE_FLOWS = ["masuk", "kendor", "laku", "promo", "produksi", "reject"];
+var SIGN = { masuk: 1, kendor: 1, laku: -1, promo: -1, produksi: -1, reject: -1, pindah: 0, opname: 0 };
+var STORE_TARGET = { MK: 5, BT: 5, BW: 3 };
+var storeKey = (loc, cat, item) => `${loc}/${cat}/${item}`;
+var order = (a, b) => a.date.localeCompare(b.date) || String(a.at || "").localeCompare(String(b.at || ""));
+function effects(m) {
+  if (m.kind === "pindah") return [[storeKey("puri", m.cat, m.item), -m.qty], [storeKey("toko", m.cat, m.item), m.qty]];
+  return [[storeKey(m.loc, m.cat, m.item), SIGN[m.kind] * m.qty]];
+}
+var zero = () => ({ masuk: 0, kendor: 0, laku: 0, promo: 0, produksi: 0, reject: 0, pindah: 0, opname: 0 });
+function storeBoard(moves, date) {
+  const bal = /* @__PURE__ */ new Map();
+  const rows = /* @__PURE__ */ new Map();
+  const flowed = /* @__PURE__ */ new Set();
+  const known = /* @__PURE__ */ new Set();
+  const row = (k) => {
+    let r = rows.get(k);
+    if (!r) {
+      const [loc, cat, item] = k.split("/");
+      r = { loc, cat, item, awal: bal.get(k) || 0, flows: zero(), diff: 0, counted: false, akhir: 0 };
+      rows.set(k, r);
+    }
+    return r;
+  };
+  for (const m of [...moves].sort(order)) {
+    if (m.date > date) break;
+    const today = m.date === date;
+    if (m.kind === "opname") {
+      const k = storeKey(m.loc, m.cat, m.item);
+      if (today) {
+        const r = row(k);
+        if (known.has(k)) r.diff += m.qty - (bal.get(k) || 0);
+        r.counted = true;
+        if (!flowed.has(k)) r.awal = m.qty;
+      }
+      bal.set(k, m.qty);
+      known.add(k);
+      continue;
+    }
+    for (const [k, d] of effects(m)) {
+      known.add(k);
+      if (today) {
+        const r = row(k);
+        if (m.kind === "pindah") r.flows[k.startsWith("toko/") ? "masuk" : "pindah"] += m.qty;
+        else r.flows[m.kind] += m.qty;
+        flowed.add(k);
+      }
+      bal.set(k, (bal.get(k) || 0) + d);
+    }
+  }
+  for (const [k, b] of bal) if (b && !rows.has(k)) row(k);
+  for (const [k, r] of rows) r.akhir = bal.get(k) || 0;
+  return rows;
+}
+function storeBalances(moves) {
+  const bal = /* @__PURE__ */ new Map();
+  for (const m of [...moves].sort(order)) {
+    if (m.kind === "opname") bal.set(storeKey(m.loc, m.cat, m.item), m.qty);
+    else for (const [k, d] of effects(m)) bal.set(k, (bal.get(k) || 0) + d);
+  }
+  return bal;
+}
+var KIND_WORDS = [
+  [/^(laku|jual|terjual|sales?)$/i, "laku"],
+  [/^(masuk|datang|terima)$/i, "masuk"],
+  [/^(kendor|unripe|matang)$/i, "kendor"],
+  [/^(promo|free|gratis|konten|ig|tt)$/i, "promo"],
+  [/^(produksi|kp|k\/p|kupas|paste)$/i, "produksi"],
+  [/^(reject|gagal|busuk|buang|retur)$/i, "reject"],
+  [/^(pindah|ambil)$/i, "pindah"],
+  [/^(opname|stok|stock|sisa|hitung)$/i, "opname"]
+];
+var CAT_WORDS = [
+  [/^(fresh|segar|utuh)$/i, "fresh"],
+  [/^(frozen|beku)$/i, "frozen"],
+  [/^(dessert|desserts|kue)$/i, "dessert"]
+];
+var ITEM_ALIASES = {
+  OC: "BT",
+  OCHEE: "BT",
+  BLACKTHORN: "BT",
+  MUSANGKING: "MK",
+  BAWOR: "BW",
+  MASMUAR: "MSM",
+  MM: "MSM",
+  TEMBAGA: "ST",
+  MATAHARI: "MTH",
+  MTG: "MTH",
+  PELANGI: "PLG",
+  PL: "PLG",
+  CAKE: "Regal",
+  REGAL: "Regal",
+  MOCHI: "Mochi",
+  KOPI: "Kopi",
+  COFFEE: "Kopi",
+  MINI: "Mini",
+  CHOCO: "Choco",
+  COKLAT: "Choco"
+};
+function itemOf(word, cat) {
+  const w = word.toUpperCase();
+  const all = STORE_ITEMS[cat];
+  const hit = all.find((i) => i.toUpperCase() === w) || ITEM_ALIASES[w] && all.find((i) => i === ITEM_ALIASES[w]);
+  return hit;
+}
+function parseStoreText(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/^toko\b[:\s]*([\s\S]*)$/i);
+  if (!m) return null;
+  const out = { lines: [], unread: [] };
+  let kind;
+  for (const rawLine of m[1].split(/\n+/)) {
+    let cat = "fresh";
+    let loc = "toko";
+    const tokens = rawLine.replace(/[,;:=]+/g, " ").replace(/([a-z])(\d)/gi, "$1 $2").replace(/(\d)([a-z])/gi, "$1 $2").split(/\s+/).filter(Boolean).filter((w) => !/^(butir|bh|buah|pcs|pack|pak|box)$/i.test(w));
+    let pendingQty;
+    let pendingItem;
+    for (const w of tokens) {
+      const k = KIND_WORDS.find(([re]) => re.test(w))?.[1];
+      if (k) {
+        kind = k;
+        continue;
+      }
+      const c = CAT_WORDS.find(([re]) => re.test(w))?.[1];
+      if (c) {
+        cat = c;
+        continue;
+      }
+      if (/^puri$/i.test(w)) {
+        loc = "puri";
+        continue;
+      }
+      if (/^(di|ke|dari|toko)$/i.test(w)) continue;
+      if (/^\d+([.,]\d+)?$/.test(w)) {
+        const n = Number(w.replace(",", "."));
+        if (pendingItem && kind) {
+          out.lines.push({ kind, cat, loc, item: pendingItem, qty: n });
+          pendingItem = void 0;
+        } else pendingQty = n;
+        continue;
+      }
+      const item = itemOf(w, cat);
+      if (item) {
+        if (pendingQty !== void 0 && kind) {
+          out.lines.push({ kind, cat, loc, item, qty: pendingQty });
+          pendingQty = void 0;
+        } else pendingItem = item;
+        continue;
+      }
+      out.unread.push(w);
+    }
+    if (pendingItem) out.unread.push(`${pendingItem} (berapa?)`);
+  }
+  return out;
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ACTIONS,
@@ -947,6 +1122,12 @@ var compareTreeIds = (a, b) => String(a || "").localeCompare(String(b || ""), vo
   SEASON_GAP_DAYS,
   SEASON_TASK_OF,
   STOCK_UNITS,
+  STORE_CATS,
+  STORE_FLOWS,
+  STORE_ITEMS,
+  STORE_KINDS,
+  STORE_LOCS,
+  STORE_TARGET,
   TREATMENT_PRODUCTS,
   TREATMENT_WORDS,
   TREATS,
@@ -974,6 +1155,7 @@ var compareTreeIds = (a, b) => String(a || "").localeCompare(String(b || ""), vo
   normalizeUnit,
   outsideWindow,
   packFromName,
+  parseStoreText,
   priceFlags,
   regularPerKg,
   seasonDay,
@@ -983,6 +1165,9 @@ var compareTreeIds = (a, b) => String(a || "").localeCompare(String(b || ""), vo
   stockBalances,
   stockLevel,
   stockQty,
+  storeBalances,
+  storeBoard,
+  storeKey,
   toItemUnit,
   treatmentsInText,
   treeKpi,
