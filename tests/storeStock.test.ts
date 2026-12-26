@@ -67,3 +67,32 @@ test('TOKO messages: kinds, items both ways round, aliases, categories, Puri, se
   assert.deepEqual(parseStoreText('toko laku durian 3 MK')!.unread, ['durian']);
   assert.deepEqual(parseStoreText('TOKO')!.lines, []);
 });
+
+test('sheet import: AWAL as counts, flows, frozen and desserts; days before the first count left out', async () => {
+  const { movesFromStockSheet, serialDate } = await import('../src/lib/storeImport');
+  const cells: Record<string, unknown> = {
+    A9: 46341, U9: 3, // 15 Nov: sales only, before any count
+    A10: 46342, C10: 2, D10: 0, H10: 2, K10: 9, U10: 6, AJ10: 1, AX10: 4, CH10: 4, CW10: 1,
+    A11: 46343, C11: 7, U11: 3,
+    A12: 46344, // nothing that day
+    A13: 46345, C13: 1,
+  };
+  const m = movesFromStockSheet((a) => cells[a], '2026-11-18');
+  assert.equal(serialDate(46342), '2026-11-16');
+  assert.deepEqual(
+    m.map((x) => [x.date.slice(5), x.kind, x.cat, x.loc, x.item, x.qty]),
+    [
+      ['11-16', 'opname', 'fresh', 'toko', 'MK', 2],
+      ['11-16', 'opname', 'fresh', 'toko', 'BT', 0],
+      ['11-16', 'opname', 'fresh', 'puri', 'MK', 2],
+      ['11-16', 'masuk', 'fresh', 'toko', 'MK', 9],
+      ['11-16', 'laku', 'fresh', 'toko', 'MK', 6],
+      ['11-16', 'reject', 'fresh', 'toko', 'MK', 1],
+      ['11-16', 'opname', 'frozen', 'toko', 'MK', 4],
+      ['11-16', 'opname', 'dessert', 'toko', 'Mochi', 4],
+      ['11-16', 'promo', 'dessert', 'toko', 'Mochi', 1],
+      ['11-17', 'opname', 'fresh', 'toko', 'MK', 7],
+      ['11-17', 'laku', 'fresh', 'toko', 'MK', 3],
+    ]
+  );
+});

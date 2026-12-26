@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, MessageCircle, Minus, Plus, Trash2 } from 'lucide-react';
-import { addDoc, collection, deleteDoc, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
 import { addDays, formatShortDate, todayStr } from '../lib/treatments';
 import { STORE_FLOWS, STORE_ITEMS, STORE_KINDS, STORE_TARGET, type StoreCat, type StoreKind, type StoreLoc, type StoreMove, storeBoard, storeKey } from '../shared/storeStock';
 import { type SaveState, SaveButton } from './QcBits';
+import { type ImportMove, movesFromStockSheet } from '../lib/storeImport';
 
 /** The store's moves of the last 120 days (counts reset the balance, so older history isn't needed). */
 export function useStoreMoves() {
@@ -211,6 +212,8 @@ export const StoreStockPage: React.FC<{ shop?: boolean }> = ({ shop }) => {
         </div>
       </section>
 
+      {!shop && <SheetImport moves={moves || []} />}
+
       <section className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-950">
         <p className="flex items-center gap-2 font-bold">
           <MessageCircle className="w-4 h-4" /> {t('ss2.wa')}
@@ -354,5 +357,76 @@ const EntryForm: React.FC<{ date: string; cat: StoreCat; loc: StoreLoc; shop?: b
         <SaveButton state={state} onClick={save} disabled={!filled.length} label={t('ss2.save')} />
       </div>
     </section>
+  );
+};
+
+/** SheetJS, loaded only when the owner imports a sheet (it reads the file in the browser). */
+const SHEETJS = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
+
+/**
+ * The owner's one-off: pick the Inventory Plan .xlsx, read its Stock Monitoring tab here in the browser, see what it
+ * holds, and save it as the stock's history. Saving again replaces the earlier import; WhatsApp and web records stay.
+ */
+const SheetImport: React.FC<{ moves: StoreMove[] }> = ({ moves }) => {
+  const { t } = useT();
+  const [found, setFound] = useState<ImportMove[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [state, setState] = useState<SaveState>('idle');
+  const earlier = moves.filter((m) => m.source === 'import');
+  const read = async (file: File) => {
+    setErr(null);
+    setFound(null);
+    try {
+      const XLSX: any = await import(/* @vite-ignore */ SHEETJS);
+      const wb = XLSX.read(await file.arrayBuffer());
+      const ws = wb.Sheets['Stock Monitoring'];
+      if (!ws) throw new Error(t('ss2.imp.noTab'));
+      const m = movesFromStockSheet((a) => ws[a]?.v, todayStr());
+      if (!m.length) throw new Error(t('ss2.imp.empty'));
+      setFound(m);
+    } catch (e: any) {
+      setErr(e?.message || String(e));
+    }
+  };
+  const save = async () => {
+    if (!found) return;
+    setState('saving');
+    try {
+      const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [
+        ...earlier.map((m) => (b: ReturnType<typeof writeBatch>) => b.delete(doc(db, 'storeMoves', m.id))),
+        ...found.map((m) => (b: ReturnType<typeof writeBatch>) => b.set(doc(collection(db, 'storeMoves')), m)),
+      ];
+      for (let i = 0; i < ops.length; i += 400) {
+        const b = writeBatch(db);
+        ops.slice(i, i + 400).forEach((f) => f(b));
+        await b.commit();
+      }
+      setState('saved');
+      setFound(null);
+    } catch (e: any) {
+      console.error(e);
+      setErr(e?.message || String(e));
+      setState('error');
+    }
+  };
+  return (
+    <details className="bg-white rounded-xl border border-slate-200 p-4 group">
+      <summary className="cursor-pointer text-sm font-bold text-slate-900 list-none flex items-center justify-between">
+        {t('ss2.imp.title')}
+        <span className="text-xs font-normal text-slate-500">{earlier.length ? t('ss2.imp.done', { n: earlier.length }) : t('ss2.imp.none')}</span>
+      </summary>
+      <div className="mt-3 space-y-3 text-sm">
+        <p className="text-slate-600">{t('ss2.imp.how')}</p>
+        <input type="file" accept=".xlsx" onChange={(e) => e.target.files?.[0] && read(e.target.files[0])} className="block text-sm" />
+        {err && <p className="p-2 rounded-lg bg-rose-50 text-rose-900">{err}</p>}
+        {found && (
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+            <p>{t('ss2.imp.found', { n: found.length, from: formatShortDate(found[0].date), to: formatShortDate(found[found.length - 1].date) })}</p>
+            {earlier.length > 0 && <p className="text-amber-800">{t('ss2.imp.replace', { n: earlier.length })}</p>}
+          </div>
+        )}
+        {(found || state !== 'idle') && <SaveButton state={state} onClick={save} disabled={!found} label={t('ss2.imp.save')} />}
+      </div>
+    </details>
   );
 };
