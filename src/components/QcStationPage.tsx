@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, ChevronRight, Search } from 'lucide-react';
 import { useFarm } from '../context/FarmContext';
 import { useT } from '../i18n';
-import { navigate, qcFailUrl, qcUrl, useRoute } from '../lib/router';
+import { navigate, qcFailUrl, qcUrl, storeUrl, useRoute } from '../lib/router';
 import type { Ripeness } from '../shared/harvestWindow';
 import { FailForm, FailList } from './QcFailed';
 import { FailDetail } from './FailedPage';
+import { StoreStockPage } from './StoreStockPage';
 import { saveTreeGrade } from '../lib/fieldData';
 import { CRITERIA, MGMT, type QcKey, currentScores, sampleTotal } from '../lib/grading';
 import type { FruitRow } from '../lib/fruits';
@@ -40,7 +41,7 @@ const KEBUN = CRITERIA.filter((c) => c.from);
  * team's three come from Laporan PANEN) and its ripeness, save; the fruit's grading grades its tree
  * (lib/grading.ts). Buah gagal (#/qc/gagal): a fruit that turned out a reject in the store (QcFailed.tsx).
  */
-export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean; failId?: string | null }> = ({ fruitKey, fail, failId }) => {
+export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean; failId?: string | null; store?: boolean }> = ({ fruitKey, fail, failId, store }) => {
   const sub = fruitKey || failId;
   const { t } = useT();
   // Came from the Panen page or a fruit's page (admins): back there after saving, else to the list.
@@ -56,9 +57,11 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean; 
   const week = addDays(todayStr(), -7);
   const failedThisWeek = fruitFeedback.filter((x) => x.openedDate >= week).length;
   const tabs = [
-    [false, qcUrl(), t('qcs.tab.grade')],
-    [true, qcFailUrl(), failedThisWeek ? `${t('qcs.tab.fail')} · ${failedThisWeek}` : t('qcs.tab.fail')],
+    ['grade', qcUrl(), t('qcs.tab.grade')],
+    ['fail', qcFailUrl(), failedThisWeek ? `${t('qcs.tab.fail')} · ${failedThisWeek}` : t('qcs.tab.fail')],
+    ['store', storeUrl(true), t('ss2.tab')],
   ] as const;
+  const current = store ? 'store' : fail ? 'fail' : 'grade';
 
   return (
     <div className="max-w-2xl mx-auto pb-10">
@@ -75,15 +78,15 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean; 
         </div>
         {!sub && (
           <nav aria-label={t('qcs.title')} className="flex px-2">
-            {tabs.map(([isFail, to, label]) => {
-              const on = !!fail === isFail;
+            {tabs.map(([id, to, label]) => {
+              const on = current === id;
               return (
                 <Link
                   key={to}
                   to={to}
                   replace
                   aria-current={on ? 'page' : undefined}
-                  className={`flex-1 text-center py-2.5 text-sm font-semibold border-b-[3px] transition-colors ${on ? (isFail ? 'border-rose-400 text-white' : 'border-emerald-400 text-white') : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+                  className={`flex-1 text-center py-2.5 text-sm font-semibold border-b-[3px] transition-colors ${on ? (id === 'fail' ? 'border-rose-400 text-white' : id === 'store' ? 'border-sky-400 text-white' : 'border-emerald-400 text-white') : 'border-transparent text-slate-400 hover:text-slate-200'}`}
                 >
                   {label}
                 </Link>
@@ -92,7 +95,9 @@ export const QcStationPage: React.FC<{ fruitKey: string | null; fail?: boolean; 
           </nav>
         )}
       </header>
-      {fail ? (
+      {store ? (
+        <StoreStockPage shop />
+      ) : fail ? (
         failId ? (
           <FailDetail key={failId} id={failId} shop />
         ) : fruitKey ? (

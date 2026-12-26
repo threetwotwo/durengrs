@@ -13,6 +13,7 @@ const { decryptRequest, encryptResponse } = require('./lib/encryption');
 const { treeGradeLines } = require('./lib/grading');
 const { parseKupas, parseWeights, kupasStore } = require('./lib/kupas');
 const { parseStock, reportStock, stockList, TEMPLATE: STOCK_TEMPLATE } = require('./lib/stock');
+const { reportStore } = require('./lib/store');
 const { byTree: cropByTree } = require('./lib/cropData');
 const { getTreeById, getTreeRecord, isArchived, getLastReport } = require('./lib/trees');
 const { getCollageUrl } = require('./lib/reports');
@@ -460,6 +461,10 @@ async function handleIncomingMessage(body) {
   if (boxWeights) {
     const open = await kupas.open(to);
     if (open) return sendText(to, await kupas.saveWeights(to, open, boxWeights));
+  }
+  // The shop's fruit stock (lib/store.js): "TOKO LAKU MK 3 BT 2", "TOKO OPNAME …", "TOKO".
+  if (/^toko\b/i.test(typed.trim())) {
+    return sendText(to, await reportStore(fdb, { text: typed, workerPhone: to }).catch((e) => (console.error('Store report failed:', e.message), 'Maaf, laporan toko gagal disimpan. Coba kirim lagi.')));
   }
   // The warehouse's pupuk and obat (lib/stock.js): "Antracol pakai 2 bungkus sisa 3", "MASUK …", "GUDANG", "STOK".
   const stock = parseStock(typed);

@@ -9,6 +9,7 @@ import { useT } from './i18n';
 import { parseRecordKey } from './lib/fieldLog';
 import { useSession } from './lib/auth';
 import { NoAccessScreen, SignInScreen } from './components/SignIn';
+import { StockTabs } from './components/StockTabs';
 
 const TreesPage = lazy(() => import('./components/TreesPage').then((m) => ({ default: m.TreesPage })));
 const TreeDetailView = lazy(() => import('./components/TreeDetailView').then((m) => ({ default: m.TreeDetailView })));
@@ -31,6 +32,7 @@ const CountPage = lazy(() => import('./components/CountPage').then((m) => ({ def
 const MorePage = lazy(() => import('./components/MorePage').then((m) => ({ default: m.MorePage })));
 const FailedPage = lazy(() => import('./components/FailedPage').then((m) => ({ default: m.FailedPage })));
 const FailDetail = lazy(() => import('./components/FailedPage').then((m) => ({ default: m.FailDetail })));
+const StoreStockPage = lazy(() => import('./components/StoreStockPage').then((m) => ({ default: m.StoreStockPage })));
 const QcStationPage = lazy(() => import('./components/QcStationPage').then((m) => ({ default: m.QcStationPage })));
 const WorkersPage = lazy(() => import('./components/WorkersPage').then((m) => ({ default: m.WorkersPage })));
 
@@ -65,7 +67,7 @@ const AppContent: React.FC = () => {
         ) : (
           <ErrorBoundary key={lang} resetKey={route.pageKey}>
             <Suspense fallback={<div className="m-4 h-64 rounded-xl bg-white border border-slate-200 animate-pulse" />}>
-              <QcStationPage fruitKey={route.fruitCode} fail={route.qcFail} failId={route.failId} />
+              <QcStationPage fruitKey={route.fruitCode} fail={route.qcFail} failId={route.failId} store={route.store} />
             </Suspense>
           </ErrorBoundary>
         )}
@@ -138,7 +140,12 @@ const AppContent: React.FC = () => {
                 ))}
               {route.tab === 'problems' && (route.caseId ? <ProblemPage key={route.caseId} caseId={route.caseId} /> : <ProblemsPage />)}
               {route.tab === 'workers' && <WorkersPage />}
-              {route.tab === 'stock' && <StockPage />}
+              {route.tab === 'stock' && (
+                <>
+                  <StockTabs store={route.store} />
+                  {route.store ? <StoreStockPage /> : <StockPage />}
+                </>
+              )}
               {route.tab === 'guide' && <GuidePage />}
             </Suspense>
           </ErrorBoundary>
