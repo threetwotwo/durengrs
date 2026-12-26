@@ -8,6 +8,8 @@ import { addDays, formatShortDate, todayStr } from '../lib/treatments';
 import { STORE_FLOWS, STORE_ITEMS, STORE_KINDS, STORE_TARGET, type StoreCat, type StoreKind, type StoreLoc, type StoreMove, storeBoard, storeKey } from '../shared/storeStock';
 import { type SaveState, SaveButton } from './QcBits';
 import { type ImportMove, movesFromStockSheet } from '../lib/storeImport';
+import { useQueryParams } from '../lib/router';
+import { DeliveriesView } from './StoreDeliveries';
 
 /** The store's moves of the last 120 days (counts reset the balance, so older history isn't needed). */
 export function useStoreMoves() {
@@ -41,6 +43,8 @@ export const StoreStockPage: React.FC<{ shop?: boolean }> = ({ shop }) => {
   const { t, locale } = useT();
   const { workerLabel } = useFarm();
   const { moves, error } = useStoreMoves();
+  const [params, setParams] = useQueryParams();
+  const view = params.get('v') === 'kiriman' || params.get('kiriman') || params.get('baru') ? 'kiriman' : 'papan';
   const today = todayStr();
   const [date, setDate] = useState(today);
   const [cat, setCat] = useState<StoreCat>('fresh');
@@ -69,6 +73,26 @@ export const StoreStockPage: React.FC<{ shop?: boolean }> = ({ shop }) => {
         </div>
       )}
       {error && <p className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-900">{error}</p>}
+
+      <div role="tablist" aria-label={t('ss2.title')} className="flex gap-1 p-1 rounded-lg bg-slate-200/70">
+        {(['papan', 'kiriman'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setParams({ v: v === 'kiriman' ? 'kiriman' : null, kiriman: null, baru: null, dari: null })}
+            className={`flex-1 min-h-10 rounded-md text-sm font-semibold ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+          >
+            {t(`ss2.view.${v}`)}
+          </button>
+        ))}
+      </div>
+
+      {view === 'kiriman' ? (
+        <DeliveriesView shop={shop} moves={moves || []} />
+      ) : (
+        <>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white">
@@ -213,6 +237,8 @@ export const StoreStockPage: React.FC<{ shop?: boolean }> = ({ shop }) => {
       </section>
 
       {!shop && <SheetImport moves={moves || []} />}
+        </>
+      )}
 
       <section className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-950">
         <p className="flex items-center gap-2 font-bold">
@@ -225,6 +251,7 @@ export const StoreStockPage: React.FC<{ shop?: boolean }> = ({ shop }) => {
           <li>TOKO OPNAME MK 7 BT 5</li>
           <li>TOKO PINDAH BT 5 · TOKO PURI OPNAME MK 7</li>
           <li>TOKO FROZEN LAKU MK 2 · TOKO DESSERT LAKU MOCHI 4</li>
+          <li>TOKO KIRIMAN Suhar · BW 3.2 3.5 2.8 (berat tiap buah)</li>
           <li>TOKO</li>
         </ul>
       </section>

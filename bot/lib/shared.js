@@ -28,8 +28,10 @@ __export(index_exports, {
   CASE_STATUS_INFO: () => CASE_STATUS_INFO,
   CASE_UPDATES: () => CASE_UPDATES,
   DEFAULT_LABEL_RULES: () => DEFAULT_LABEL_RULES,
+  DELIVERY_ITEMS: () => DELIVERY_ITEMS,
   ENGINE_STAGE_WORDS: () => ENGINE_STAGE_WORDS,
   FAIL_REASONS: () => FAIL_REASONS,
+  FARM_NAME: () => FARM_NAME,
   FARM_STAGES: () => FARM_STAGES,
   FARM_STAGE_INFO: () => FARM_STAGE_INFO,
   FIXED_PCT: () => FIXED_PCT,
@@ -41,6 +43,7 @@ __export(index_exports, {
   IMPROVING: () => IMPROVING,
   ISSUES: () => ISSUES,
   ISSUE_INFO: () => ISSUE_INFO,
+  ITEM_ALIASES: () => ITEM_ALIASES,
   MAX_BAD: () => MAX_BAD,
   MIN_OUTCOMES: () => MIN_OUTCOMES,
   MOVE_PCT: () => MOVE_PCT,
@@ -66,24 +69,30 @@ __export(index_exports, {
   checkLabelRules: () => checkLabelRules,
   compareTreeIds: () => compareTreeIds,
   dayTotal: () => dayTotal,
+  deliveryTotals: () => deliveryTotals,
   doseSuggestion: () => doseSuggestion,
+  farmItem: () => farmItem,
   fruitOutcomes: () => fruitOutcomes,
   fruitRemaining: () => fruitRemaining,
   healthOf: () => healthOf,
   isAction: () => isAction,
   isFarmStage: () => isFarmStage,
   isIssue: () => isIssue,
+  itemOf: () => itemOf,
   labelBatang: () => labelBatang,
   labelEst: () => labelEst,
   labelFruitset: () => labelFruitset,
   labelTajuk: () => labelTajuk,
   lastFruitCount: () => lastFruitCount,
+  lineFromWeights: () => lineFromWeights,
   mergeLabelRules: () => mergeLabelRules,
   newItemId: () => newItemId,
   normalize: () => normalize,
   normalizeUnit: () => normalizeUnit,
   outsideWindow: () => outsideWindow,
   packFromName: () => packFromName,
+  parseDeliveryText: () => parseDeliveryText,
+  parseSku: () => parseSku,
   parseStoreText: () => parseStoreText,
   priceFlags: () => priceFlags,
   regularPerKg: () => regularPerKg,
@@ -97,6 +106,8 @@ __export(index_exports, {
   storeBalances: () => storeBalances,
   storeBoard: () => storeBoard,
   storeKey: () => storeKey,
+  supplierName: () => supplierName,
+  supplierSummary: () => supplierSummary,
   toItemUnit: () => toItemUnit,
   treatmentsInText: () => treatmentsInText,
   treeKpi: () => treeKpi,
@@ -929,7 +940,7 @@ var compareTreeIds = (a, b) => String(a || "").localeCompare(String(b || ""), vo
 var STORE_LOCS = ["toko", "puri"];
 var STORE_CATS = ["fresh", "frozen", "dessert"];
 var STORE_ITEMS = {
-  fresh: ["MK", "BT", "BW", "MSM", "ST", "MTH", "PLG"],
+  fresh: ["MK", "BT", "BW", "MSM", "ST", "MTH", "MTG", "PLG"],
   frozen: ["MK", "BT", "BW", "MSM", "ST", "MTH", "PLG"],
   dessert: ["Mochi", "Kopi", "Mini", "Choco", "Regal"]
 };
@@ -1021,7 +1032,9 @@ var ITEM_ALIASES = {
   MM: "MSM",
   TEMBAGA: "ST",
   MATAHARI: "MTH",
-  MTG: "MTH",
+  MH: "MTH",
+  MONTONG: "MTG",
+  MT: "MTG",
   PELANGI: "PLG",
   PL: "PLG",
   CAKE: "Regal",
@@ -1033,7 +1046,7 @@ var ITEM_ALIASES = {
   CHOCO: "Choco",
   COKLAT: "Choco"
 };
-function itemOf(word, cat) {
+function itemOf(word, cat = "fresh") {
   const w = word.toUpperCase();
   const all = STORE_ITEMS[cat];
   const hit = all.find((i) => i.toUpperCase() === w) || ITEM_ALIASES[w] && all.find((i) => i === ITEM_ALIASES[w]);
@@ -1089,6 +1102,124 @@ function parseStoreText(text) {
   }
   return out;
 }
+
+// src/shared/storeDeliveries.ts
+var FARM_NAME = "Kebun AVINA";
+var round2 = (n, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
+function farmItem(variant) {
+  const v = String(variant || "").toUpperCase().replace(/[\s-]+/g, "_");
+  if (v === "OC") return "BT";
+  if (v.startsWith("ST")) return "ST";
+  return itemOf(v) || ITEM_ALIASES[v] || v || "?";
+}
+function parseSku(sku) {
+  const words = String(sku || "").trim().split(/\s+/).filter(Boolean);
+  const item = words.length ? itemOf(words[0]) || farmItem(words[0]) : "?";
+  const rest = words.slice(1);
+  const g = rest.find((w) => /^(AA|A\+|A|AB|B|C|U)$/i.test(w));
+  return { item, grade: g ? g.toUpperCase() : "", note: rest.filter((w) => w !== g).join(" ") };
+}
+function lineFromWeights(item, grade, weights) {
+  const kg = weights.map((w) => round2(w > 100 ? w / 1e3 : w));
+  return { item, grade, count: kg.length, totalKg: round2(kg.reduce((a, b) => a + b, 0), 2), weightsKg: kg };
+}
+function parseDeliveryText(text) {
+  const m = String(text || "").trim().match(/^toko\s+(kiriman|terima)\b[:\s]*([\s\S]*)$/i);
+  if (!m) return null;
+  const out = { supplier: "", lines: [], unread: [] };
+  const supplierWords = [];
+  let cur = null;
+  const close = () => {
+    if (!cur) return;
+    if (cur.weights.length && cur.count === void 0 && cur.total === void 0) out.lines.push(lineFromWeights(cur.item, cur.grade, cur.weights));
+    else if (cur.count !== void 0 || cur.total !== void 0 || cur.weights.length) {
+      const count = cur.count ?? cur.weights.length;
+      const total = cur.total ?? cur.weights.reduce((a, b) => a + b, 0);
+      out.lines.push({ item: cur.item, grade: cur.grade, count, totalKg: round2(total, 2) });
+    } else out.unread.push(`${cur.item} (berat?)`);
+    cur = null;
+  };
+  const tokens = m[2].replace(/,(?=\d)/g, ".").replace(/[;:=]+/g, " ").replace(/\n/g, " \n ").split(/[ \t,]+/).filter(Boolean);
+  for (let k = 0; k < tokens.length; k++) {
+    const w = tokens[k];
+    if (w === "\n") continue;
+    const item = itemOf(w);
+    if (item && !(cur && !cur.weights.length && cur.count === void 0 && /^(A|B|C|U|AA)$/i.test(w))) {
+      close();
+      cur = { item, grade: "", weights: [] };
+      continue;
+    }
+    if (!cur) {
+      if (out.lines.length === 0) supplierWords.push(w);
+      else out.unread.push(w);
+      continue;
+    }
+    if (!cur.weights.length && cur.count === void 0 && /^(AA|A\+|A|AB|B|C|U)$/i.test(w)) {
+      cur.grade = w.toUpperCase();
+      continue;
+    }
+    if (/^\d+(\.\d+)?$/.test(w)) {
+      const n = Number(w);
+      const next = (tokens[k + 1] || "").toLowerCase();
+      if (/^(butir|bh|buah|pcs)$/.test(next)) {
+        cur.count = n;
+        k++;
+      } else if (/^kg$/.test(next)) {
+        cur.total = n;
+        k++;
+      } else cur.weights.push(n > 100 ? n / 1e3 : n);
+      continue;
+    }
+    if (/^(kg|butir|bh|buah|pcs)$/i.test(w)) continue;
+    out.unread.push(w);
+  }
+  close();
+  out.supplier = supplierWords.join(" ").trim();
+  return out;
+}
+function deliveryTotals(d, failedKeys) {
+  let count = 0;
+  let kg = 0;
+  let rejected = 0;
+  let rejectedKg = 0;
+  d.lines.forEach((l) => {
+    count += l.count;
+    kg += l.totalKg;
+    l.fruitKeys?.forEach((k, i) => {
+      if (failedKeys?.has(k)) {
+        rejected++;
+        rejectedKg += l.weightsKg?.[i] || 0;
+      }
+    });
+  });
+  for (const r of d.rejects || []) {
+    rejected += r.count || 1;
+    rejectedKg += r.weightKg || 0;
+  }
+  return { count, kg: round2(kg, 2), rejected, rejectedKg: round2(rejectedKg, 2) };
+}
+function supplierSummary(deliveries, failedKeys) {
+  const m = /* @__PURE__ */ new Map();
+  for (const d of deliveries) {
+    const name = d.from === "kebun" ? FARM_NAME : supplierName(d.supplier);
+    const r = m.get(name) || { supplier: name, deliveries: 0, count: 0, kg: 0, rejected: 0, rejectedKg: 0, pending: 0, last: "" };
+    const t = deliveryTotals(d, failedKeys);
+    r.deliveries++;
+    r.count += t.count;
+    r.kg = round2(r.kg + t.kg, 2);
+    r.rejected += t.rejected;
+    r.rejectedKg = round2(r.rejectedKg + t.rejectedKg, 2);
+    if (d.from === "pemasok" && t.rejected && d.claim !== "claimed" && d.claim !== "none") r.pending++;
+    if (d.date > r.last) r.last = d.date;
+    m.set(name, r);
+  }
+  return [...m.values()].map((r) => ({ ...r, rate: r.count ? r.rejected / r.count : void 0 })).sort((a, b) => b.last.localeCompare(a.last) || a.supplier.localeCompare(b.supplier));
+}
+function supplierName(s) {
+  const n = String(s || "").split(",")[0].trim().replace(/\s+/g, " ");
+  return n ? n.replace(/\b\w/g, (c) => c.toUpperCase()) : "?";
+}
+var DELIVERY_ITEMS = STORE_ITEMS.fresh;
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   ACTIONS,
@@ -1099,8 +1230,10 @@ function parseStoreText(text) {
   CASE_STATUS_INFO,
   CASE_UPDATES,
   DEFAULT_LABEL_RULES,
+  DELIVERY_ITEMS,
   ENGINE_STAGE_WORDS,
   FAIL_REASONS,
+  FARM_NAME,
   FARM_STAGES,
   FARM_STAGE_INFO,
   FIXED_PCT,
@@ -1112,6 +1245,7 @@ function parseStoreText(text) {
   IMPROVING,
   ISSUES,
   ISSUE_INFO,
+  ITEM_ALIASES,
   MAX_BAD,
   MIN_OUTCOMES,
   MOVE_PCT,
@@ -1137,24 +1271,30 @@ function parseStoreText(text) {
   checkLabelRules,
   compareTreeIds,
   dayTotal,
+  deliveryTotals,
   doseSuggestion,
+  farmItem,
   fruitOutcomes,
   fruitRemaining,
   healthOf,
   isAction,
   isFarmStage,
   isIssue,
+  itemOf,
   labelBatang,
   labelEst,
   labelFruitset,
   labelTajuk,
   lastFruitCount,
+  lineFromWeights,
   mergeLabelRules,
   newItemId,
   normalize,
   normalizeUnit,
   outsideWindow,
   packFromName,
+  parseDeliveryText,
+  parseSku,
   parseStoreText,
   priceFlags,
   regularPerKg,
@@ -1168,6 +1308,8 @@ function parseStoreText(text) {
   storeBalances,
   storeBoard,
   storeKey,
+  supplierName,
+  supplierSummary,
   toItemUnit,
   treatmentsInText,
   treeKpi,

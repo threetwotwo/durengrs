@@ -17,3 +17,4 @@ export * from './priceFlags';
 export * from './harvestWindow';
 export * from './treeOrder';
 export * from './storeStock';
+export * from './storeDeliveries';

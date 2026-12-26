@@ -23,9 +23,9 @@ export type StoreLoc = (typeof STORE_LOCS)[number];
 export const STORE_CATS = ['fresh', 'frozen', 'dessert'] as const;
 export type StoreCat = (typeof STORE_CATS)[number];
 
-/** What each category holds, in the sheet's order (BT = Blackthorn/Ochee, MSM = Masmuar, MTH = Matahari, PLG = Pelangi). */
+/** What each category holds, in the sheet's order (BT = Blackthorn/Ochee, MSM = Masmuar, MTH = Matahari, MTG = Montong, PLG = Pelangi). */
 export const STORE_ITEMS: Record<StoreCat, string[]> = {
-  fresh: ['MK', 'BT', 'BW', 'MSM', 'ST', 'MTH', 'PLG'],
+  fresh: ['MK', 'BT', 'BW', 'MSM', 'ST', 'MTH', 'MTG', 'PLG'],
   frozen: ['MK', 'BT', 'BW', 'MSM', 'ST', 'MTH', 'PLG'],
   dessert: ['Mochi', 'Kopi', 'Mini', 'Choco', 'Regal'],
 };
@@ -53,6 +53,8 @@ export interface StoreMove {
   source?: 'whatsapp' | 'web' | 'import';
   workerPhone?: string;
   by?: string;
+  /** The delivery it came from or was rejected out of (storeDeliveries). */
+  deliveryId?: string;
   /** ISO time it was saved; orders a day's moves (a count before the day's sales counts first). */
   at?: string;
 }
@@ -160,8 +162,8 @@ const CAT_WORDS: Array<[RegExp, StoreCat]> = [
   [/^(dessert|desserts|kue)$/i, 'dessert'],
 ];
 /** Other names staff write for an item (the farm's OC is the shop's BT). */
-const ITEM_ALIASES: Record<string, string> = {
-  OC: 'BT', OCHEE: 'BT', BLACKTHORN: 'BT', MUSANGKING: 'MK', BAWOR: 'BW', MASMUAR: 'MSM', MM: 'MSM', TEMBAGA: 'ST', MATAHARI: 'MTH', MTG: 'MTH', PELANGI: 'PLG', PL: 'PLG',
+export const ITEM_ALIASES: Record<string, string> = {
+  OC: 'BT', OCHEE: 'BT', BLACKTHORN: 'BT', MUSANGKING: 'MK', BAWOR: 'BW', MASMUAR: 'MSM', MM: 'MSM', TEMBAGA: 'ST', MATAHARI: 'MTH', MH: 'MTH', MONTONG: 'MTG', MT: 'MTG', PELANGI: 'PLG', PL: 'PLG',
   CAKE: 'Regal', REGAL: 'Regal', MOCHI: 'Mochi', KOPI: 'Kopi', COFFEE: 'Kopi', MINI: 'Mini', CHOCO: 'Choco', COKLAT: 'Choco',
 };
 
@@ -179,7 +181,7 @@ export interface StoreParse {
   unread: string[];
 }
 
-function itemOf(word: string, cat: StoreCat): string | undefined {
+export function itemOf(word: string, cat: StoreCat = 'fresh'): string | undefined {
   const w = word.toUpperCase();
   const all = STORE_ITEMS[cat];
   const hit = all.find((i) => i.toUpperCase() === w) || (ITEM_ALIASES[w] && all.find((i) => i === ITEM_ALIASES[w]));
