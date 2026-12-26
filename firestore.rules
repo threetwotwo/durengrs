@@ -117,6 +117,11 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Deliveries to the shop, from our farm or a supplier: weights and rejects, no prices (src/shared/storeDeliveries.ts)
+    match /storeDeliveries/{id} {
+      allow read, write: if true;
+    }
+
     // Market vendors marked fixed-price (Harga pasar, the pin; src/shared/priceFlags.ts)
     match /marketVendors/{id} {
       allow read, write: if true;
