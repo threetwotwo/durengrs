@@ -1,12 +1,9 @@
 {
-  "date": "2026-12-12",
-  "source": "Lapor kebun 12 Des 2026, dikoreksi 13 Des (Faisal, William): B30 B31, bukan B32 B33",
-  "thin": ["B5", "B51"],
-  "replant": {
-    "trees": ["B30", "B31"],
-    "variant": "OC",
-    "planted": "2026-11-01",
-    "keepHistory": true,
-    "note": "Tambal sulam: bibit OC dari Syahril, Nov 2026"
+  "date": "2026-12-27",
+  "source": "Lapor 27 Des 2026 (Gary): A14 dan A18 harusnya ST Lokal",
+  "fixVariety": {
+    "trees": ["A14", "A18"],
+    "variant": "ST_LOKAL",
+    "note": "A14, A18 harusnya ST Lokal (papan varietas, 27 Des)"
   }
 }

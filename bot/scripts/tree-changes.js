@@ -5,7 +5,9 @@
 //            variety, planting date and condition reset, the supplier in the notes. A spot whose old tree had
 //            harvests is only changed with keepHistory: its harvests keep their own variety (harvests/{id}.variant),
 //            so the old fruit stays counted under the old variety.
-// Every change is logged in treeEdits, as the webapp does.
+//   fixVariety: a tree recorded under the wrong variety (it always was the other one): the tree and its harvests are
+//            corrected, so its fruit counts under the right variety everywhere.
+// Every change is logged in treeEdits, as the webapp does. Each section is optional.
 //   node scripts/tree-changes.js [apply]     without apply: show the trees and what would change
 'use strict';
 const fs = require('fs');
@@ -46,7 +48,7 @@ async function main() {
   const now = admin.firestore.FieldValue.serverTimestamp();
 
   console.log('\nThinning (archive, reason removed):');
-  for (const id of plan.thin) {
+  for (const id of plan.thin || []) {
     const t = await look(id);
     if (!t.d || t.d.active === false) continue;
     console.log(`  -> archive ${id}`);
@@ -58,6 +60,30 @@ async function main() {
     console.log('     saved');
   }
 
+  for (const fix of plan.fixVariety ? [plan.fixVariety] : []) {
+    console.log(`\nVariety correction to ${fix.variant} (${variants.has(fix.variant) ? 'in the catalog' : 'NOT in the catalog'}):`);
+    if (!variants.has(fix.variant)) continue;
+    for (const id of fix.trees) {
+      const t = await look(id);
+      if (!t.d) continue;
+      const hs = await db.collection('harvests').where('treeId', '==', id).get();
+      const wrong = hs.docs.filter((h) => h.data().variant !== fix.variant);
+      if (t.d.variant === fix.variant && !wrong.length) {
+        console.log('  -> already done');
+        continue;
+      }
+      console.log(`  -> ${id}: variety ${t.d.variant || '-'} -> ${fix.variant}; ${wrong.length} harvests relabelled`);
+      if (!apply) continue;
+      const b = db.batch();
+      if (t.d.variant !== fix.variant) b.update(t.ref, { variant: fix.variant, dateUpdated: now });
+      for (const h of wrong) b.update(h.ref, { variant: fix.variant });
+      b.set(db.collection('treeEdits').doc(), { treeId: id, changes: { variant: { from: t.d.variant || null, to: fix.variant } }, reason: 'corrected', note: `${fix.note || plan.source}; ${wrong.length} harvests relabelled`, source: 'script', at: now });
+      await b.commit();
+      console.log('     saved');
+    }
+  }
+
+  if (!plan.replant) return;
   console.log(`\nReplanting with ${plan.replant.variant} (tambal sulam):`);
   for (const id of plan.replant.trees) {
     const t = await look(id);
