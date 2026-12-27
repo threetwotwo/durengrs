@@ -44,7 +44,7 @@ async function main() {
   const apply = process.argv[2] === 'apply';
   const plan = JSON.parse(fs.readFileSync(path.join(root, 'data/tree-changes.json'), 'utf8'));
   const variants = new Set((await db.collection('variants').get()).docs.map((x) => x.id));
-  console.log(`variety ${plan.replant.variant}: ${variants.has(plan.replant.variant) ? 'in the catalog' : 'NOT in the catalog'} (catalog: ${[...variants].join(', ')})`);
+  console.log(`catalog: ${[...variants].join(", ")}`);
   const now = admin.firestore.FieldValue.serverTimestamp();
 
   console.log('\nThinning (archive, reason removed):');
